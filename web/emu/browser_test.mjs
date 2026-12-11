@@ -33,12 +33,14 @@ try {
   const save = () => page.getByRole('button', { name: 'SAVE', exact: true }).click();
   const openSampler = () => page.locator('#sample-open').click();
   await page.goto(process.env.FM1_URL || 'http://127.0.0.1:8790/emu/');
+  assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+  assert.equal(await page.locator('#go').textContent(), 'Power on FM-1');
   await page.locator('#go').click(); await page.locator('#start').waitFor({ state: 'hidden' });
   await page.waitForTimeout(1000);
   await page.locator('#sample-file').setInputFiles(fixture);
   await page.waitForFunction(() => document.querySelector('#sample-status').textContent.includes('input.wav'));
   await page.locator('#sample-record').click();
-  await page.waitForFunction(() => document.querySelector('#sample-status').textContent.includes('USB-вход подан'));
+  await page.waitForFunction(() => document.querySelector('#sample-status').textContent.includes('USB input connected'));
   for (let i = 0; i < 4; i++) { await page.keyboard.press('ArrowRight'); await page.waitForTimeout(80); }
   await openSampler(); await page.waitForTimeout(150);
   await page.screenshot({ path: path.join(out, 'record-ready.png'), fullPage: true });
@@ -55,13 +57,13 @@ try {
   await page.locator('#sample-trim').click(); await page.waitForTimeout(150);
   await page.screenshot({ path: path.join(out, 'sample-trim.png'), fullPage: true });
   await page.locator('#sample-listen').click();
-  await page.waitForFunction(() => document.querySelector('#sample-status').textContent.includes('текущей обрезки'));
+  await page.waitForFunction(() => document.querySelector('#sample-status').textContent.includes('current trim range'));
   await page.getByRole('button', { name: 'HOME', exact: true }).click();
   await page.reload(); await page.locator('#go').click(); await page.locator('#start').waitFor({ state: 'hidden' });
   await page.waitForTimeout(1000);
   // Record to USR2 from the fake microphone using only the native knobs/buttons.
   await page.locator('#sample-source').selectOption('mic'); await page.locator('#sample-record').click();
-  await page.waitForFunction(() => document.querySelector('#sample-status').textContent.includes('USB-вход подан'));
+  await page.waitForFunction(() => document.querySelector('#sample-status').textContent.includes('USB input connected'));
   await openSampler(); await page.waitForTimeout(100);
   await page.locator('.hit.knob[aria-label="KNOB 1"]').hover(); await page.mouse.wheel(0, -100); await page.waitForTimeout(150);
   await rec(); await page.waitForTimeout(700); await rec(); await page.waitForTimeout(100); await save();

@@ -1,10 +1,10 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SKIFF Hybrid · Установка / Install</title>
+  <title>SKIFF Hybrid · Install / Установка</title>
   <style>
     :root {
       color-scheme: dark;
@@ -23,6 +23,7 @@
     a:focus-visible { outline: 2px solid currentColor; outline-offset: .25em; }
     nav, .links { display: flex; gap: .5rem 1.25rem; flex-wrap: wrap; }
     header p { color: #c1c7ba; margin: 0; }
+    header img { display: block; max-width: 100%; height: auto; margin-top: 1.25rem; border-radius: .4rem; }
     section { padding-top: 1.5rem; margin-top: 1.75rem; border-top: 1px solid #51594e; }
     ol { padding-left: 1.5rem; }
     li + li { margin-top: .35rem; }
@@ -33,37 +34,16 @@
 <body>
   <main>
     <header>
-      <nav aria-label="Язык / Language">
-        <a href="#ru">Русский</a>
-        <a href="#en" lang="en">English</a>
+      <nav aria-label="Language / Язык">
+        <a href="#en">English</a>
+        <a href="#ru" lang="ru">Русский</a>
       </nav>
       <h1>SKIFF Hybrid</h1>
       <p>M-VAVE FM-1 · v2.7.2-hybrid.31</p>
+      <img src="logo/hybrid-boot.png" alt="HYBRID startup screen with a mint car outline" width="240" height="240">
     </header>
 
-    <section id="ru" aria-labelledby="ru-title">
-      <h2 id="ru-title">Установка на FM-1</h2>
-      <p><strong>USB MIC</strong> — новый экспериментальный режим записи в семплер FM-1 с USB-микрофона или USB-приёмника радиомикрофона через хаб с внешним питанием.</p>
-      <p>Это сборка для испытаний на M-VAVE FM-1. Сейчас прошивка и загрузчик используют тестовые USB-идентификаторы <a href="https://pid.codes/1209/0001/">1209:0001</a> и <a href="https://pid.codes/1209/0002/">1209:0002</a>. Перед публикацией готовой прошивки их нужно заменить.</p>
-      <p><strong>Установка и обновление прошивки выполняются на свой страх и риск.</strong></p>
-      <ol>
-        <li>Сохрани резервную копию проектов и семплов. Если на устройстве уже стоит Skiff, это можно сделать в Skiff Editor.</li>
-        <li>Скачай исходники и собери <code>felucca.fwsc</code> по инструкции для FM-1.</li>
-        <li>Подключи FM-1 кабелем USB с передачей данных. Запусти команды из папки проекта в PowerShell с Python 3.12 x64. Оставь USB подключённым до перезапуска FM-1.</li>
-      </ol>
-      <pre><code>py -3.12 -m pip install mido python-rtmidi
-py -3.12 tools/fm1_install.py build/native-hybrid31/felucca.fwsc</code></pre>
-      <h3>Попробовать в браузере</h3>
-      <p>Собери эмулятор по инструкции и запусти <code>start-browser.cmd</code> в Windows. Устройство для этого не требуется.</p>
-      <p class="links">
-        <a data-repo-path="" hidden>Исходники на GitHub</a>
-        <a href="../NATIVE.md" data-repo-path="blob/HEAD/NATIVE.md">Сборка прошивки</a>
-        <a href="../BROWSER.md" data-repo-path="blob/HEAD/BROWSER.md">Сборка эмулятора</a>
-        <a href="../RELEASE_NOTES.md" data-repo-path="blob/HEAD/RELEASE_NOTES.md">Что изменилось</a>
-      </p>
-    </section>
-
-    <section id="en" lang="en" aria-labelledby="en-title">
+    <section id="en" aria-labelledby="en-title">
       <h2 id="en-title">Install on an FM-1</h2>
       <p><strong>USB MIC</strong> is a new experimental mode for recording into the FM-1 sampler from a USB microphone or a wireless microphone's USB receiver through a powered hub.</p>
       <p>This build is for testing on the M-VAVE FM-1. The firmware and update loader use test USB identifiers <a href="https://pid.codes/1209/0001/">1209:0001</a> and <a href="https://pid.codes/1209/0002/">1209:0002</a>. Replace them before publishing the firmware binary.</p>
@@ -82,6 +62,28 @@ py -3.12 tools/fm1_install.py build/native-hybrid31/felucca.fwsc</code></pre>
         <a href="../NATIVE.md" data-repo-path="blob/HEAD/NATIVE.md">Firmware build</a>
         <a href="../BROWSER.md" data-repo-path="blob/HEAD/BROWSER.md">Emulator build</a>
         <a href="../RELEASE_NOTES.md" data-repo-path="blob/HEAD/RELEASE_NOTES.md">Release notes</a>
+      </p>
+    </section>
+
+    <section id="ru" lang="ru" aria-labelledby="ru-title">
+      <h2 id="ru-title">Установка на FM-1</h2>
+      <p><strong>USB MIC</strong> — новый экспериментальный режим записи в семплер FM-1 с USB-микрофона или USB-приёмника радиомикрофона через хаб с внешним питанием.</p>
+      <p>Это сборка для испытаний на M-VAVE FM-1. Сейчас прошивка и загрузчик используют тестовые USB-идентификаторы <a href="https://pid.codes/1209/0001/">1209:0001</a> и <a href="https://pid.codes/1209/0002/">1209:0002</a>. Перед публикацией готовой прошивки их нужно заменить.</p>
+      <p><strong>Установка и обновление прошивки выполняются на свой страх и риск.</strong></p>
+      <ol>
+        <li>Сохрани резервную копию проектов и семплов. Если на устройстве уже стоит Skiff, это можно сделать в Skiff Editor.</li>
+        <li>Скачай исходники и собери <code>felucca.fwsc</code> по инструкции для FM-1.</li>
+        <li>Подключи FM-1 кабелем USB с передачей данных. Запусти команды из папки проекта в PowerShell с Python 3.12 x64. Оставь USB подключённым до перезапуска FM-1.</li>
+      </ol>
+      <pre><code>py -3.12 -m pip install mido python-rtmidi
+py -3.12 tools/fm1_install.py build/native-hybrid31/felucca.fwsc</code></pre>
+      <h3>Попробовать в браузере</h3>
+      <p>Собери эмулятор по инструкции и запусти <code>start-browser.cmd</code> в Windows. Устройство для этого не требуется.</p>
+      <p class="links">
+        <a data-repo-path="" hidden>Исходники на GitHub</a>
+        <a href="../NATIVE.md" data-repo-path="blob/HEAD/NATIVE.md">Сборка прошивки</a>
+        <a href="../BROWSER.md" data-repo-path="blob/HEAD/BROWSER.md">Сборка эмулятора</a>
+        <a href="../RELEASE_NOTES.md" data-repo-path="blob/HEAD/RELEASE_NOTES.md">Что изменилось</a>
       </p>
     </section>
   </main>

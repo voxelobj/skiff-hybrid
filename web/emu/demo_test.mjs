@@ -13,10 +13,16 @@ try {
     navigator.requestMIDIAccess = async () => { throw new Error('Demo must not open MIDI hardware'); };
   });
   await page.goto((process.env.FM1_URL || 'http://127.0.0.1:8790/emu/') + '?demo=1');
+  await page.getByRole('link', { name: 'Русский' }).click();
+  assert.equal(new URL(page.url()).searchParams.get('demo'), '1');
+  assert.equal(await page.locator('html').getAttribute('lang'), 'ru');
+  assert.equal(await page.locator('#go').textContent(), 'Запустить проверку');
+  await page.getByRole('link', { name: 'English' }).click();
+  assert.equal(await page.locator('html').getAttribute('lang'), 'en');
   const saved = JSON.stringify({ 655360: 'cHJvamVjdA==' });
   await page.evaluate((saved) => localStorage.setItem('skiff-emu-flash', saved), saved);
   await page.locator('#demo-link').click();
-  await page.waitForFunction(() => document.querySelector('#demo-progress').textContent.startsWith('Проверка пройдена'), null, { timeout: 20000 });
+  await page.waitForFunction(() => document.querySelector('#demo-progress').textContent.startsWith('Test passed'), null, { timeout: 20000 });
   assert.equal(await page.evaluate(() => localStorage.getItem('skiff-emu-flash')), saved, 'ordinary session saves stay untouched');
   assert(await page.locator('.sampler').isHidden());
   assert(await page.locator('#demo-retry').isHidden());

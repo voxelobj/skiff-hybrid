@@ -1,17 +1,14 @@
-> **SKIFF Hybrid v2.7.2-hybrid.31** добавляет **USB MIC** — экспериментальную запись с USB-микрофона напрямую в семплер M-VAVE FM-1.
-> Также доступны запись звука с ПК или телефона по USB и очередь банков SONG.
->
 > **SKIFF Hybrid v2.7.2-hybrid.31** adds **USB MIC**, an experimental mode that records from a USB microphone directly into the M-VAVE FM-1 sampler.
 > It also adds USB audio recording from a computer or phone and SONG bank sequencing.
 >
-> [Установка / Installation](https://voxelobj.github.io/skiff-hybrid/) · [Изменения / Release notes](RELEASE_NOTES.md) ·
-> [Эмулятор / Emulator](BROWSER.md) · [Сборка для FM-1 / Hardware build](NATIVE.md)
+> **SKIFF Hybrid v2.7.2-hybrid.31** добавляет **USB MIC** — экспериментальную запись с USB-микрофона напрямую в семплер M-VAVE FM-1.
+> Также доступны запись звука с ПК или телефона по USB и очередь банков SONG.
+>
+> [Installation / Установка](https://voxelobj.github.io/skiff-hybrid/) · [Release notes / Изменения](RELEASE_NOTES.md) ·
+> [Emulator / Эмулятор](BROWSER.md) · [Hardware build / Сборка для FM-1](NATIVE.md)
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/skiff-logo.svg">
-    <img src="docs/logo/skiff-logo-light.svg" alt="Skiff" width="560">
-  </picture>
+  <img src="docs/logo/hybrid-boot.png" alt="HYBRID startup screen with a mint car outline" width="240" height="240">
 </p>
 
 <p align="center"><b>A six-track groovebox firmware for the M-VAVE FM-1 and SMK-37 Pro</b><br>

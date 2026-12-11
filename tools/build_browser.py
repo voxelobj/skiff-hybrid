@@ -45,7 +45,7 @@ def main():
                     '-o', str(out / 'felucca.wasm'), 'web/emu/felucca_web.c'], check=True)
     page = (ROOT / 'web/emu/index.html').read_text(encoding='utf-8')
     (out / 'index.html').write_text(page.replace('@VERSION@', version).replace('@PREVIEW@', ' · Hybrid Lab'), encoding='utf-8')
-    for name in ('worklet.js', 'sampler.js', 'sampler-ui.js', 'demo.js'):
+    for name in ('worklet.js', 'sampler.js', 'sampler-ui.js', 'demo.js', 'locale.js'):
         shutil.copy2(ROOT / 'web/emu' / name, out / name)
     shutil.copy2(ROOT / 'web/panel.js', ROOT / 'build/panel.js')
     for name in ('DotGothic16-subset.woff', 'OFL.txt'):

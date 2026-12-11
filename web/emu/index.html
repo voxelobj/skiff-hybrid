@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only
      Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
      The page follows X0X's browser page, web/emu/index.html of charlesvestal/fm1-x0x (GPL-3.0), a Felucca fork. -->
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -77,6 +77,8 @@ main { max-width: 1080px; padding-top: 32px; }
 .lab-head h1 { font-size: 28px; letter-spacing: -.8px; margin: 0; font-weight: 650; }
 .lab-head h1 span { color: #81e1cf; font-weight: 400; }
 .lab-head p { color: #a0a5aa; margin: 4px 0 0; }
+.lab-languages { display: flex; gap: 12px; margin-top: 8px; }
+.lab-languages [aria-current] { font-weight: 650; }
 .lab-badge { border: 1px solid #3c665e; border-radius: 20px; padding: 6px 12px; color: #81e1cf; white-space: nowrap; font-size: 12px; }
 .quick-test { display: block; margin: 0 0 20px; padding: 16px 20px; border: 1px solid #3c665e; border-radius: 12px; background: #1c2926; }
 .quick-test p { margin: 6px 0 0; color: #bbc9c5; }
@@ -106,38 +108,48 @@ body.demo-running .device .hit { visibility: hidden; }
 </head>
 <body>
 <main>
-<header class="lab-head"><div><h1>FM1 <span>/ Hybrid Lab</span></h1><p>Шесть дорожек SKIFF + твои семплы. Весь звук — в браузере.</p></div><span class="lab-badge">● Без подключения FM1</span></header>
+<header class="lab-head">
+  <div>
+    <h1>FM1 <span>/ Hybrid Lab</span></h1>
+    <p data-ru="Шесть дорожек SKIFF и твои семплы в браузере.">Six Skiff tracks and your own samples in the browser.</p>
+    <nav class="lab-languages" aria-label="Language / Язык">
+      <a href="?lang=en" hreflang="en" lang="en" aria-current="true">English</a>
+      <a href="?lang=ru" hreflang="ru" lang="ru">Русский</a>
+    </nav>
+  </div>
+  <span class="lab-badge" data-ru="FM-1 подключать не нужно">No hardware required</span>
+</header>
 <section class="quick-test" id="quick-test" hidden>
-  <a href="?demo=1" id="demo-link">Проверить запись без FM1</a>
-  <p id="demo-description">Отдельная пробная сессия сама запишет и проиграет тестовый звук. Устройство подключать не нужно.</p>
+  <a href="?demo=1" id="demo-link" data-ru="Проверить запись без FM1">Try a test recording</a>
+  <p id="demo-description" data-ru="Отдельная пробная сессия сама запишет и проиграет тестовый звук. Устройство подключать не нужно.">A separate demo session records and plays a test sound automatically.</p>
   <p id="demo-progress" role="status" aria-live="polite" hidden></p>
-  <button id="demo-replay" type="button" hidden>Ещё раз послушать семпл</button>
-  <a id="demo-retry" href="?demo=1" hidden>Начать проверку заново</a>
+  <button id="demo-replay" type="button" data-ru="Ещё раз послушать семпл" hidden>Play the sample again</button>
+  <a id="demo-retry" href="?demo=1" data-ru="Начать проверку заново" hidden>Restart demo</a>
 </section>
 <section class="sampler" aria-labelledby="sampler-title">
-  <h2 id="sampler-title">Запись звука другой вкладки</h2>
-  <p>Выбери вкладку и включи передачу её звука. Когда появится сигнал на входе, открой USB SAMPLE на дорожке SAMPLE.</p>
+  <h2 id="sampler-title" data-ru="Источники звука для семплера">Sampler inputs</h2>
+  <p data-ru="При записи из вкладки включи передачу её звука. Когда появится сигнал на входе, открой USB SAMPLE на дорожке SAMPLE.">When capturing a tab, share its audio. Once the meter shows a signal, open USB SAMPLE on a SAMPLE track.</p>
   <div class="sample-row">
-    <label>Аудиофайл<input id="sample-file" type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a"></label>
-    <label>Источник<select id="sample-source"><option value="file">Аудиофайл по кругу</option><option value="mic">Аудиовход / микрофон</option><option value="tab" selected>Звук вкладки / экрана</option></select></label>
-    <label>Аудиовход<select id="sample-device" disabled><option value="">Вход по умолчанию</option></select></label>
-    <button id="sample-record" class="primary" type="button">Выбрать вкладку со звуком</button>
-    <button id="sample-stop" type="button" disabled>Отключить источник</button>
-    <button id="sample-listen" type="button">Прослушать запись</button>
-    <button id="sample-open" type="button">Открыть USB SAMPLE</button>
-    <button id="sample-trim" type="button">Редактировать семпл</button>
+    <label><span data-ru="Аудиофайл">Audio file</span><input id="sample-file" type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a"></label>
+    <label><span data-ru="Источник">Source</span><select id="sample-source"><option value="file" data-ru="Аудиофайл по кругу">Looping audio file</option><option value="mic" data-ru="Аудиовход / микрофон">Audio input / microphone</option><option value="tab" data-ru="Звук вкладки / экрана" selected>Tab or screen audio</option></select></label>
+    <label><span data-ru="Аудиовход">Audio input</span><select id="sample-device" disabled><option value="" data-ru="Вход по умолчанию">Default input</option></select></label>
+    <button id="sample-record" class="primary" type="button" data-ru="Выбрать вкладку со звуком">Choose a tab with audio</button>
+    <button id="sample-stop" type="button" data-ru="Отключить источник" disabled>Disconnect source</button>
+    <button id="sample-listen" type="button" data-ru="Прослушать запись">Preview recording</button>
+    <button id="sample-open" type="button" data-ru="Открыть USB SAMPLE">Open USB SAMPLE</button>
+    <button id="sample-trim" type="button" data-ru="Редактировать семпл">Edit sample</button>
   </div>
-  <p id="input-status" role="status">Вход ещё не подключён.</p>
-  <meter id="input-meter" min="0" max="1" value="0" style="width:100%;height:18px" aria-label="Уровень входящего звука"></meter>
+  <p id="input-status" role="status" data-ru="Вход ещё не подключён.">No input connected.</p>
+  <meter id="input-meter" min="0" max="1" value="0" style="width:100%;height:18px" aria-label="Audio input level"></meter>
   <p id="sample-status" role="status" aria-live="polite"></p>
-  <p class="sample-note">Останови PLAY и выбери SAMPLE-дорожку на HOME. USB SAMPLE открывается по HOME + OCT+. Внутри REC записывает звук, снаружи REC записывает ноты.</p>
-  <p class="sample-note">Чтобы открыть сохранённый дубль, останови PLAY, выбери SAMPLE-дорожку с банком USR и нажми «Редактировать семпл». На панели это HOME + OCT−.</p>
-  <p class="sample-note">На волне K3 двигает START, K4 — END. Белая клавиша выбирает и сразу играет свой срез. EDIT выбирает весь семпл, PLAY проигрывает текущую обрезку, SAVE сохраняет.</p>
+  <p class="sample-note" data-ru="Останови PLAY и выбери SAMPLE-дорожку на HOME. USB SAMPLE открывается по HOME + OCT+. Внутри REC записывает звук, снаружи REC записывает ноты.">Stop playback and select a SAMPLE track on HOME. Press HOME + OCT+ to open USB SAMPLE. REC records audio in the sampler and notes in the sequencer.</p>
+  <p class="sample-note" data-ru="Чтобы открыть сохранённый дубль, останови PLAY, выбери SAMPLE-дорожку с банком USR и нажми «Редактировать семпл». На панели это HOME + OCT−.">To reopen a take, stop playback, select the SAMPLE track using its USR bank and click Edit sample, or press HOME + OCT− on the panel.</p>
+  <p class="sample-note" data-ru="На волне K3 двигает START, K4 — END. Белая клавиша выбирает и проигрывает срез. EDIT выбирает весь семпл, PLAY проигрывает текущую обрезку, SAVE сохраняет.">K3 moves START and K4 moves END on the waveform. A white key selects and plays a slice. EDIT selects the whole sample, PLAY previews the current range and SAVE saves it.</p>
 </section>
 <div class="device" id="device">
   <svg id="panel" viewBox="0 0 1000 624" aria-hidden="true"></svg>
   <canvas id="screen" width="240" height="240" role="img" aria-label="The screen"></canvas>
-  <div class="start" id="start"><button id="go" type="button">Включить FM1</button><p id="status" hidden></p></div>
+  <div class="start" id="start"><button id="go" type="button" data-ru="Включить FM1">Power on FM-1</button><p id="status" hidden></p></div>
 </div>
 
 <p class="keys">
@@ -148,7 +160,7 @@ body.demo-running .device .hit { visibility: hidden; }
   <span><kbd>←</kbd> <kbd>→</kbd> ALGORITHM</span>
   <span><kbd>Shift</kbd>-click holds a button</span>
 </p>
-<p id="storage-warning" role="alert" hidden>Браузер не сохраняет данные. Семплы и проекты доступны только до закрытия страницы.</p>
+<p id="storage-warning" role="alert" data-ru="Браузер не сохраняет данные. Семплы и проекты доступны только до закрытия страницы." hidden>This browser cannot save data. Samples and projects last until you close this page.</p>
 
 
 
@@ -156,7 +168,7 @@ body.demo-running .device .hit { visibility: hidden; }
   <small class="version">@VERSION@@PREVIEW@</small><br>
   Skiff by illuminus5, built on Felucca by Leo Kuroshita, Hügelton Instruments · <a href="https://www.gnu.org/licenses/gpl-3.0.html">GPL-3.0</a> · browser build after charlesvestal's <a href="https://github.com/charlesvestal/fm1-x0x">X0X</a> · DotGothic16 font, <a href="fonts/OFL.txt">SIL OFL 1.1</a><br>
   Saves stay in this browser. Not here: USB (the editor, MIDI out, audio), the TRS MIDI jack.<br>
-  <nav><a href="https://github.com/illuminus5/skiff">Исходники SKIFF</a></nav>
+  <nav><a href="https://github.com/voxelobj/skiff-hybrid" data-ru="Исходники SKIFF Hybrid">SKIFF Hybrid source</a></nav>
   <small>M-VAVE and FM-1 are trademarks of their respective owners. Skiff is not affiliated with or endorsed by them.</small>
 </footer>
 </main>
@@ -165,7 +177,25 @@ body.demo-running .device .hit { visibility: hidden; }
 <script type="module">
 import { setupSampler } from './sampler-ui.js';
 import { runRecordingDemo, replayDemo } from './demo.js';
-const DEMO = new URLSearchParams(location.search).get('demo') === '1';
+import { language, translate } from './locale.js';
+const pageUrl = new URL(location.href);
+const DEMO = pageUrl.searchParams.get('demo') === '1';
+document.documentElement.lang = language;
+if (language === 'ru') {
+  for (const element of document.querySelectorAll('[data-ru]')) element.textContent = element.dataset.ru;
+  document.getElementById('input-meter').setAttribute('aria-label', 'Уровень входящего звука');
+}
+for (const link of document.querySelectorAll('.lab-languages a')) {
+  const url = new URL(pageUrl);
+  url.searchParams.set('lang', link.hreflang);
+  link.href = url;
+  if (link.hreflang === language) link.setAttribute('aria-current', 'true');
+  else link.removeAttribute('aria-current');
+}
+const demoUrl = new URL(pageUrl);
+demoUrl.searchParams.set('demo', '1');
+document.getElementById('demo-link').href = demoUrl;
+document.getElementById('demo-retry').href = demoUrl;
 // the panel's controls and its drawing: ../panel.js (window.PANEL, shared with the Learn page)
 const { B, EN, PLAY_GREEN, WHITE, ROW1, ROW2, KNOBS } = window.PANEL;
 const STORE = "skiff-emu-flash";
@@ -179,15 +209,17 @@ const SANS = "-apple-system, 'Helvetica Neue', Arial, sans-serif", DOT = "'DotGo
 let node = null, btnMask = 0, keyMask = 0, latched = 0, masterValue = 700, lastLeds = [0, 0, 0, 0, 0], layout = null;
 let audioContext = null;
 setupSampler({ getContext: () => audioContext, getNode: () => node, previewCut: () => tapPanel(1 << B.PLAY),
-  ensureReady: async () => { if (!node) await switchOn(); if (!node) throw new Error('Не удалось включить эмулятор.'); return audioContext; } });
+  ensureReady: async () => { if (!node) await switchOn(); if (!node) throw new Error(translate('The emulator did not start.', 'Не удалось включить эмулятор.')); return audioContext; } });
 if (DEMO) {
   document.getElementById('quick-test').hidden = false;
   const startDemo = document.getElementById('demo-link');
-  startDemo.textContent = 'Запустить проверку';
+  startDemo.textContent = translate('Start demo', 'Запустить проверку');
   startDemo.href = '#device';
   startDemo.addEventListener('click', (event) => { event.preventDefault(); document.getElementById('go').click(); });
-  document.getElementById('demo-description').textContent = 'Нажми «Запустить проверку». Всё произойдёт автоматически за несколько секунд. Микрофон и настоящий FM1 не используются; твои проекты остаются в обычной сессии.';
-  document.getElementById('go').textContent = 'Запустить проверку';
+  document.getElementById('demo-description').textContent = translate(
+    'Click Start demo to record and play a test sound in a separate session. Your saved projects stay in the regular session.',
+    'Нажми «Запустить проверку», чтобы записать и проиграть тестовый звук в отдельной сессии. Твои проекты остаются в обычной сессии.');
+  document.getElementById('go').textContent = startDemo.textContent;
   document.querySelector('.sampler').hidden = true;
 }
 const angle = Object.fromEntries(KNOBS.map((n) => [n, 0]));
@@ -476,7 +508,7 @@ async function switchOn() {
   if (go.disabled || node) return;
   if (DEMO) document.getElementById('demo-link').hidden = true;
   go.disabled = true;
-  go.textContent = "Starting…";
+  go.textContent = translate('Starting…', 'Запускаю…');
   try {
     const ac = new AudioContext({ sampleRate: 44100, latencyHint: "interactive" });
     audioContext = ac;
@@ -494,7 +526,9 @@ async function switchOn() {
         else if (m.type === "frame") {
           if (m.inputPeak !== undefined) {
             document.getElementById('input-meter').value = m.inputPeak;
-            document.getElementById('input-status').textContent = m.inputPeak > 0.001 ? 'Звук поступает во вход.' : 'На входе сейчас тишина. Перед записью проверь, что вкладка играет и передаёт звук.';
+            document.getElementById('input-status').textContent = m.inputPeak > 0.001
+              ? translate('Audio signal detected.', 'Звук поступает во вход.')
+              : translate('The input is silent. Check that your source is playing and sharing audio.', 'На входе тишина. Проверь, что источник играет и передаёт звук.');
           }
           if (m.fb) drawScreen(m.fb);
           if (m.leds) drawLights(lastLeds = m.leds, m.anim);
@@ -509,7 +543,7 @@ async function switchOn() {
     });
     await ac.resume();
     document.getElementById("start").hidden = true;
-    go.textContent = "On";
+    go.textContent = translate('On', 'Включено');
     if (ac.sampleRate !== 44100) console.warn(`Skiff: the browser plays at ${ac.sampleRate} Hz, the pitch is off by ${(1200 * Math.log2(ac.sampleRate / 44100)).toFixed(0)} cents.`);
     syncButtons();
     syncKeys();
@@ -520,10 +554,10 @@ async function switchOn() {
       document.body.classList.add('demo-running');
       try {
         await runRecordingDemo({ node, context: ac, status: (message) => { progress.textContent = message; } });
-        progress.textContent = 'Проверка пройдена: прошивка записала, сохранила и проиграла семпл. На настоящем FM1 ничего не менялось. Теперь можешь играть пробный семпл на виртуальных клавишах.';
+        progress.textContent = translate('Test passed. The firmware recorded, saved and played the sample. Try it on the virtual keys.', 'Проверка пройдена. Прошивка записала, сохранила и проиграла семпл. Теперь можешь играть его на виртуальных клавишах.');
         document.getElementById('demo-replay').hidden = false;
       } catch (error) {
-        progress.textContent = 'Проверка не завершена: ' + error.message;
+        progress.textContent = translate('Test incomplete: ', 'Проверка не завершена: ') + error.message;
         document.getElementById('demo-retry').hidden = false;
       } finally { document.body.classList.remove('demo-running'); }
     }
@@ -532,8 +566,8 @@ async function switchOn() {
     audioContext = null;
     node = null;
     go.disabled = false;
-    go.textContent = "Switch on";
-    say("Could not start: " + (err && err.message || err) + ". A current Chrome, Edge, Firefox or Safari should work.");
+    go.textContent = DEMO ? translate('Start demo', 'Запустить проверку') : translate('Power on FM-1', 'Включить FM1');
+    say(translate('Could not start: ', 'Не удалось запустить: ') + (err && err.message || err));
   }
 }
 document.getElementById("go").addEventListener("click", switchOn);
