@@ -1,3 +1,12 @@
+> **SKIFF Hybrid v2.7.2-hybrid.31** добавляет **USB MIC** — экспериментальную запись с USB-микрофона напрямую в семплер M-VAVE FM-1.
+> Также доступны запись звука с ПК или телефона по USB и очередь банков SONG.
+>
+> **SKIFF Hybrid v2.7.2-hybrid.31** adds **USB MIC**, an experimental mode that records from a USB microphone directly into the M-VAVE FM-1 sampler.
+> It also adds USB audio recording from a computer or phone and SONG bank sequencing.
+>
+> [Установка / Installation](https://voxelobj.github.io/skiff-hybrid/) · [Изменения / Release notes](RELEASE_NOTES.md) ·
+> [Эмулятор / Emulator](BROWSER.md) · [Сборка для FM-1 / Hardware build](NATIVE.md)
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/logo/skiff-logo.svg">
@@ -88,7 +97,7 @@ Skiff is free software, a fork of [Felucca](https://github.com/hugelton/Felucca)
 keeps Felucca's engines, sound and file formats, so Felucca's sounds and projects load in Skiff. Skiff is not
 Felucca: please report Skiff's behaviour [here](https://github.com/illuminus5/skiff/issues), not in Felucca's Issues.
 
-## Install
+## Install upstream Skiff
 
 Custom firmware, at your own risk; the way back to the official firmware is below.
 

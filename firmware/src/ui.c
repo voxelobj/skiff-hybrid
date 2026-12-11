@@ -4,6 +4,9 @@
  * Flat: SURF cards and panels on the palette's background, no rules, one type family (Barlow Condensed, three sizes),
  * tracks named by their numbers 1..6 on a cushion (icons.c trk_icon); (Skiff) BLOCKS: ui_blocks.c. Four columns <-> KNOB 1..4. Rendering is lazy:
  * every element remembers what it last drew and is redrawn only on change. */
+#if FELUCCA_SAMPLER
+static void sample_record_draw(void);
+#endif
 static int project_save(uint32_t slot);
 static void panel_setup(void);
 static void project_load(uint32_t slot);
@@ -26,7 +29,7 @@ static int project_name(uint32_t slot, char *b);
 static int project_rename(uint32_t slot, const char *name);
 static int project_erase(uint32_t slot);   /* (1.2.1, #6) SAVE > PROJECT: DELETE, NEW (project.c) */
 static void project_new(void);
-static int step_page(uint32_t g) { return g == GR_ROLL; }   /* (Skiff 2.0) NOTES: the keys write (REC) or pick there */
+static int step_page(uint32_t g) { return g == GR_ROLL || g == GR_SAMPLE_GRID; }
 #define BANK_SLOTS 16u                         /* Skiff: the pattern bank (bank.c): A..P a track */
 static int bank_used(uint32_t k, uint32_t s);
 static int ent_on(uint32_t k, uint32_t e);
@@ -66,6 +69,16 @@ static uint32_t pool_unused(void);               /* ((2.0, #46) its ACTION: EMPT
 static void pool_empty(uint32_t id);
 static void pool_clear_unused(void);
 static void bank_poll(void);                   /* (Skiff) live switching (bank.c, launch.c) */
+#if FELUCCA_SAMPLER
+static int hy_song_play(void);
+static void hy_song_poll(void);
+static int hy_song_input(uint32_t pressed, uint32_t notes);
+static int hy_song_draw(void);
+static int hy_song_page(void);
+static void hy_song_replace(uint32_t slot);
+static void hy_song_settings_read(const uint8_t *room);
+static void hy_song_settings_write(uint8_t *room);
+#endif
 static void song_poll(void);                   /* (Skiff phase 5) the song: each track's list in turn (bank.c) */
 static void song_top(void);
 static void song_from(void);                   /* ((2.5) SHIFT + PLAY on SONG: from its entry, bank.c) */
@@ -369,7 +382,7 @@ static struct {
 enum { CF_NONE, CF_CLEAR_SEQ, CF_OVR_PROJ, CF_OVR_USER,
        CF_INIT_SOUND, CF_CLEAR_MOTION, CF_ERASE_USER,
        CF_ERASE_BANK, CF_CLEAR_ENTRY, CF_LOAD_PROJ, CF_STORE_SCENE, CF_RESET_SET, CF_ERASE_PROJ, CF_NEW_PROJ,
-       CF_EMPTY_BANK, CF_CLEAR_UNUSED, CF_CLEAR_SONG, CF_CLEAR_TRKS, CF_COUNT };   /* ui.confirm: TOOLS' clears; SAVE
+       CF_EMPTY_BANK, CF_CLEAR_UNUSED, CF_CLEAR_SONG, CF_CLEAR_TRKS, CF_HY_BANK, CF_COUNT };   /* ui.confirm: TOOLS' clears; SAVE
                                    * over a used slot; USER ERASE; (Skiff phase 5) SAVE > PATTERNS: CLEAR an unused pattern; SONG:
                                    * CLEAR the entry; (Skiff U1) PROJECT LOAD over the session; ((2.0, #46) SAVE >
                                    * PATTERNS: EMPTY a pattern, CLEAR every unused one; (2.5, 3A) SAVE > PROJECT's KNOB 3:
@@ -566,8 +579,8 @@ static uint32_t large_kind(void)
     if (ui.home)
         return LK_TALL;
     g = cur_page()->graph;
-    return g == GR_BROWSE || g == GR_SLOTS || g == GR_USER || g == GR_BANK || step_page(g) ||
-           g == GR_FEEL || g == GR_SLICES || g == GR_EVENTS || g == GR_SONG || sheet_of(g) ? LK_LABEL : LK_TALL;
+    return g == GR_BROWSE || g == GR_SLOTS || g == GR_USER || (FELUCCA_LEGACY_ARRANGER && g == GR_BANK) || step_page(g) ||
+           g == GR_FEEL || g == GR_SLICES || g == GR_EVENTS || (FELUCCA_LEGACY_ARRANGER && g == GR_SONG) || sheet_of(g) ? LK_LABEL : LK_TALL;
 }
 /* the geometry of the page shown: the cards' height, the panel's top and height */
 static uint32_t card_h(void) { return large_kind() == LK_TALL ? LG_CARD_H : CARD_H; }
@@ -654,6 +667,8 @@ static int page_visible(uint32_t i)
     const engine_t *e = ENGINES[TSEL->eng_req % NENGINES];
     const sheet_t *sh = sheet_of(PAGES[i].graph);
     uint32_t id = PAGES[i].id[0];
+    if (PAGES[i].graph == GR_SAMPLE_GRID)
+        return sample_grid_track(TSEL);
     if (sh)
         return TSEL->eng_req % NENGINES == sh->eng;
     if (PAGES[i].graph == GR_LANES)
@@ -803,7 +818,7 @@ static void ui_way(const char *s, const char *way)
     ui_say(s, "");
     str_cpy(ui.msg2, way, sizeof ui.msg2);
 }
-#define WAY_PATTERNS "SAVE > PATTERNS: CLEAR"           /* PATTERNS FULL: free a number */
+#define WAY_PATTERNS (FELUCCA_LEGACY_ARRANGER ? "SAVE > PATTERNS: CLEAR" : "")
 #define WAY_MOTION "AUTOMATION: DELETE ONE"           /* AUTOMATION FULL: free a record */
 /* a message led by an icon: its first byte (ui_draw.c draw_head draws the icon, then the words) */
 #define MSG_NOFILE "\x01"                      /* the no-file icon (ICON_X_NOFILE) */
@@ -922,7 +937,40 @@ static void step_clear(step_t *st)
  * down / up. KNOB 1 LANE, 2 HIT, 3 ACC, 4 VELOCITY edit the selected steps ((2.0) PRESETS the cursor). A sound load
  * never converts the steps: the grid shows a step's notes on their lanes (eng_drum.c step_lanes) and an edit makes
  * the lane its own (grid_own). Live recording on a DRUM track writes hits (seq.c rec_note) */
-static int grid_on(void) { return !ui.home && !ui.menu && !ui.confirm && step_page(cur_page()->graph) && drum_track(TSEL); }   /* (NOTES only: FEEL is SC_STEP too) */
+static int grid_page(const track_t *t, uint32_t graph)
+{
+    return (graph == GR_ROLL && drum_track(t)) || (graph == GR_SAMPLE_GRID && sample_grid_track(t));
+}
+
+static int grid_on(void)
+{
+    return !ui.home && !ui.menu && !ui.confirm && grid_page(TSEL, cur_page()->graph);
+}
+
+static const char *grid_lane_name(const track_t *t, uint32_t l)
+{
+    static const char *const names[NLANE] = {"PAD 1", "PAD 2", "PAD 3", "PAD 4", "PAD 5", "PAD 6", "PAD 7", "PAD 8"};
+    return sample_grid_track(t) ? names[l] : drum_lane_name(t, l);
+}
+
+static uint32_t grid_lanes(const track_t *t, const step_t *s)
+{
+    if (!sample_grid_track(t))
+        return step_lanes(s);
+    if (s->time != ST_NOTE)
+        return 0;
+    uint32_t hits = s->hit;
+    for (uint32_t i = 0; i < s->n && i < 4u; i++)
+        hits |= (1u << sample_grid_lane(s->note[i])) & ((1u << NLANE) - 1u);
+    return hits;
+}
+
+static uint32_t grid_accents(const track_t *t, const step_t *s)
+{
+    if (!sample_grid_track(t))
+        return step_accents(s);
+    return s->flags & SF_ACCENT ? grid_lanes(t, s) : s->acc & s->hit;
+}
 
 /* black key place p (seq.c key_place) held, 0 = not */
 static int black_held(uint32_t p)
@@ -936,9 +984,13 @@ static int black_held(uint32_t p)
 
 /* lane l of step s from now on is its hit alone: the step's lane notes become hits (nothing sounds different),
  * a note of another pitch on the lane (a low tom 41) becomes the lane's own */
-static void grid_own(step_t *s, uint32_t l)
+static void grid_own(const track_t *t, step_t *s, uint32_t l)
 {
     uint32_t k, j = 0;
+    if (sample_grid_track(t)) {
+        sample_grid_own(t, s, l);
+        return;
+    }
     step_to_grid(s);
     for (k = 0; k < s->n; k++)
         if (drum_lane(s->note[k]) == l)
@@ -956,14 +1008,14 @@ static void grid_hit(track_t *t, uint32_t i, uint32_t l, uint32_t on)
     step_t *s = &t->step[i % NSTEP];
     uint32_t b = 1u << (l % NLANE);
     if (on == 2u)
-        on = !(step_lanes(s) & b);
+        on = !(grid_lanes(t, s) & b);
     if (s->time != ST_NOTE) {                    /* a REST or a TIE: an empty step (nothing to turn off) */
         if (!on)
             return;
         step_clear(s);
         s->time = ST_NOTE;
     }
-    grid_own(s, l % NLANE);
+    grid_own(t, s, l % NLANE);
     if (on) {
         s->hit |= (uint8_t)b;
     } else {
@@ -980,12 +1032,12 @@ static void grid_acc(track_t *t, uint32_t i, uint32_t l, uint32_t on)
     step_t *s = &t->step[i % NSTEP];
     uint32_t b = 1u << (l % NLANE);
     if (on == 2u)
-        on = !(step_accents(s) & b);
+        on = !(grid_accents(t, s) & b);
     if (on)
         grid_hit(t, i, l, 1);
-    if (!(step_lanes(s) & b))
+    if (!(grid_lanes(t, s) & b))
         return;
-    grid_own(s, l % NLANE);
+    grid_own(t, s, l % NLANE);
     if (s->flags & SF_ACCENT) {                  /* a step accent: each hit's own from now on */
         s->acc |= s->hit;
         s->flags &= (uint8_t)~SF_ACCENT;
@@ -1017,7 +1069,7 @@ static void follow_hold(void)
 static void follow_poll(void)                          /* ui_input, every pass */
 {
     uint32_t len = (uint32_t)TSEL->p[P_SLEN], want, g = cur_page()->graph;
-    if (!song.playing || ui.home || ui.menu || ui.confirm || drum_track(TSEL) || !(step_page(g) || g == GR_FEEL)) {
+    if (!song.playing || ui.home || ui.menu || ui.confirm || drum_track(TSEL) || g == GR_SAMPLE_GRID || !(step_page(g) || g == GR_FEEL)) {
         follow.hold = 0;
         return;
     }
@@ -1286,7 +1338,9 @@ static void open_family(uint32_t fam)
     } else {                                           /* ((Skiff U3, N3) the page it was left on, SAVE's too: USER the
                                                         * first time, the sound save screen) */
         uint32_t last = ui.fam_last[fam], i;
-        if (!last && fam == FAM_SAVE)
+        if (FELUCCA_SAMPLER && fam == FAM_SAVE)
+            last = page_vis_first(fam);
+        else if (!last && fam == FAM_SAVE)
             for (last = 0; last < NPAGES && PAGES[last].graph != GR_USER; last++)
                 ;
         i = last < NPAGES && PAGES[last].fam == fam && page_visible(last) ? last : page_vis_first(fam);
@@ -2456,12 +2510,12 @@ static uint32_t act_cols(void)                   /* the columns that are actions
         return 0;
     if (pg->graph == GR_EVENTS)                  /* AUTOMATION: no knob is an action, OCT+ adds / toggles (ev_oct); */
         return ui.ev_top ? 8u : 16u;             /* ((Skiff U3, R5) its top row: CLEAR on KNOB 4) */
-    if (pg->graph == GR_SONG) return 16u;       /* (Skiff phase 5) SONG: so too; OCT+ plays or sets (song_oct) */
+    if (FELUCCA_LEGACY_ARRANGER && pg->graph == GR_SONG) return 16u;       /* (Skiff phase 5) SONG: so too; OCT+ plays or sets (song_oct) */
     if (pg->graph == GR_USER)
         return 14u;                              /* LOAD ERASE (or NAME, ui.act2) SAVE */
     if (pg->graph == GR_SLOTS)
         return 14u;                              /* ((Skiff U2) NAME, was EDIT; (1.2.1) DELETE or NAME) LOAD (or NEW) SAVE */
-    if (pg->graph == GR_BANK)
+    if (FELUCCA_LEGACY_ARRANGER && pg->graph == GR_BANK)
         return 8u;                               /* ((Skiff phase 5) the pool view: CLEAR, always picked: act_col) */
     if (pg->graph == GR_SLICES)
         return slice_page_ok() ? 12u : 0u;       /* SPLIT JOIN (a SLICE track only) */
@@ -2475,8 +2529,8 @@ static uint32_t act_cols(void)                   /* the columns that are actions
 /* the action OCT+ does: its column + 1, 0 = none picked yet */
 static uint32_t act_col(void)
 {
-    if (!ui.home && ((cur_page()->graph == GR_EVENTS && !ui.ev_top) || cur_page()->graph == GR_SONG)) return 5u;
-    if (!ui.home && cur_page()->graph == GR_BANK) return 4u;
+    if (!ui.home && ((cur_page()->graph == GR_EVENTS && !ui.ev_top) || (FELUCCA_LEGACY_ARRANGER && cur_page()->graph == GR_SONG))) return 5u;
+    if (!ui.home && (FELUCCA_LEGACY_ARRANGER && cur_page()->graph == GR_BANK)) return 4u;
     return ui.act;
 }
 
@@ -2501,6 +2555,8 @@ enum { PK3_LOAD, PK3_NEW, PK3_SONG, PK3_TRKS };
 static uint32_t proj_k3(void)
 {
     uint32_t a = (ui.act == 3u ? ui.act2 : 0u) + (project_used((uint32_t)song.g[G_SLOT] - 1u) ? 0u : 1u);
+    if (!FELUCCA_LEGACY_ARRANGER && a >= PK3_SONG)
+        return PK3_TRKS;
     return a <= PK3_TRKS ? a : PK3_TRKS;
 }
 static const char *act_name(uint32_t c)          /* column c's action (the footer hint) */
@@ -2508,7 +2564,7 @@ static const char *act_name(uint32_t c)          /* column c's action (the foote
     static const char *const UP_GO[3] = {"LOAD", "ERASE", "SAVE"};
     uint32_t id = cur_page()->id[c & 3u];
     if (cur_page()->graph == GR_EVENTS) return ui.ev_top ? "CLEAR" : ev_act_name();
-    if (cur_page()->graph == GR_SONG) return song_act_name();
+    if (FELUCCA_LEGACY_ARRANGER && cur_page()->graph == GR_SONG) return song_act_name();
     if (cur_page()->graph == GR_USER)
         return c == 2u && ui.act2 ? "NAME" : UP_GO[(c + 2u) % 3u];
     if (cur_page()->graph == GR_SLOTS && c == 1u)
@@ -2517,7 +2573,7 @@ static const char *act_name(uint32_t c)          /* column c's action (the foote
         static const char *const K3[4] = {"LOAD", "NEW", "CLEAR SONG", "CLEAR TRACKS"};   /* slot's), CLEAR SONG, */
         return K3[proj_k3()];                                                         /* CLEAR TRACKS */
     }
-    if (cur_page()->graph == GR_BANK)
+    if (FELUCCA_LEGACY_ARRANGER && cur_page()->graph == GR_BANK)
         return bank_act_name();
     if (cur_page()->graph == GR_SLICES)
         return c == 3u ? "JOIN" : "SPLIT";
@@ -2534,7 +2590,7 @@ static int act_ready(void)
     if (!c--)
         return 0;
     if (cur_page()->graph == GR_EVENTS) return ui.ev_top ? motion_count(TSEL) != 0u : ev_act_ready();
-    if (cur_page()->graph == GR_SONG)                   /* (Skiff phase 5) a pick, else an entry to play ((#28) a REST) */
+    if (FELUCCA_LEGACY_ARRANGER && cur_page()->graph == GR_SONG)                   /* (Skiff phase 5) a pick, else an entry to play ((#28) a REST) */
         return song_pick() >= SPICK_NEW && song_pick() < SPICK_CLEAR ? pool_alloc() < NPAT :   /* ((2.0) NEW, COPY+) */
                song_pick() == SPICK_SOUND ? snd_of(s, sb) :   /* ((#30) a sound as it was loaded) */
                song_pick() == SPICK_CLEAR ? ent_on(s, sg.entry) : song_pick() || ent_on(s, sg.entry);
@@ -2542,7 +2598,7 @@ static int act_ready(void)
         return c == 3u ? !song.playing : up_used(ui.uslot) && (c == 1u || !song.playing);
     if (cur_page()->graph == GR_SLOTS && c == 1u)       /* ((Skiff U2) NAME; (1.2.1) DELETE) */
         return project_used((uint32_t)song.g[G_SLOT] - 1u) && !transport_busy();
-    if (cur_page()->graph == GR_BANK)                   /* (Skiff phase 5) a pattern nothing uses, stopped */
+    if (FELUCCA_LEGACY_ARRANGER && cur_page()->graph == GR_BANK)                   /* (Skiff phase 5) a pattern nothing uses, stopped */
         return !transport_busy() && (ui.bact == BA_UNUSED ? pool_unused() != 0u : pool_used(ui.bslot % NPAT) &&
                                      (ui.bact == BA_EMPTY || !pool_refs(ui.bslot % NPAT)));   /* ((2.0) ACTION) */
 #if FELUCCA_SLICE

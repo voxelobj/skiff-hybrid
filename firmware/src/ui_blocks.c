@@ -24,7 +24,7 @@ static int head_mark(char *b)
     b[0] = 0;
     if (ui.home || pg->fam != FAM_SEQ)
         return 0;
-    if (pg->graph == GR_SONG) {
+    if (FELUCCA_LEGACY_ARRANGER && pg->graph == GR_SONG) {
         if (song.playing && lists.song) {          /* ((2.5, the user's 2B) BAR n OF N: where the song is) */
             uint32_t at, n = song_at(&t, &at);
             if (n) {
@@ -92,7 +92,8 @@ static void draw_head_blocks(void)
     uint32_t rec = (song.rec >> song.sel) & 1u ? 2u : song.rec != 0u, id, sig;
     int msg = ui.msg_t || ui.layer;
     char pos[12] = "1.1", b[8], pn[16], mk[16];      /* (stopped: PLAY starts from the top) */
-    uint32_t s_k, s_at, s_n = lists.song && song.playing ? song_at(&s_k, &s_at) : 0u;   /* ((2.5, 2B) the song strip) */
+    uint32_t s_k = 0, s_at = 0;
+    uint32_t s_n = FELUCCA_LEGACY_ARRANGER && lists.song && song.playing ? song_at(&s_k, &s_at) : 0u;
     int32_t x, lx;
     uint16_t ic;
     int mark = head_mark(mk);                        /* ((Skiff phase 5) SONG ON, the pattern edited) */
@@ -378,7 +379,7 @@ static void draw_confirm_blocks(void)
         [CF_ERASE_BANK] = "CLEAR", [CF_CLEAR_ENTRY] = "CLEAR", [CF_LOAD_PROJ] = "LOAD",
         [CF_STORE_SCENE] = "OVERWRITE", [CF_RESET_SET] = "RESET",
         [CF_ERASE_PROJ] = "DELETE", [CF_NEW_PROJ] = "NEW", [CF_EMPTY_BANK] = "EMPTY", [CF_CLEAR_UNUSED] = "CLEAR",
-        [CF_CLEAR_SONG] = "CLEAR", [CF_CLEAR_TRKS] = "CLEAR"};   /* ((2.5, 3A) SAVE > PROJECT's KNOB 3) */
+        [CF_CLEAR_SONG] = "CLEAR", [CF_CLEAR_TRKS] = "CLEAR", [CF_HY_BANK] = "OVERWRITE"};
     static const uint8_t KEY[2] = {KC_OCTDN, KC_OCTUP};
     char a[24], b[40];
     const aafont_t *tf = &AF_M;
@@ -420,7 +421,7 @@ static void draw_confirm_blocks(void)
         tf = &AF_S;
     GFX_HOOK_ALIGN(0, 0, BD_W, 0, AL_H, "dialog question centred");
     cv_text_in(0, 30 - tf->asc, BD_W, tf, a, T_TEXT, T_SURF);
-    if (k == CF_CLEAR_ENTRY) {                        /* (Skiff phase 5) SONG: the pattern's fate, who uses it, the
+    if (FELUCCA_LEGACY_ARRANGER && k == CF_CLEAR_ENTRY) { /* SONG: the pattern's fate, who uses it, the
                                                        * track that goes empty (MID), then "can't be undone" when the
                                                        * pattern goes: 1 .. 3 rows, as the mockup's */
         static const uint8_t ROW_Y[3][3] = {{57, 0, 0}, {50, 64, 0}, {44, 58, 72}};   /* (baselines, 14 apart: the

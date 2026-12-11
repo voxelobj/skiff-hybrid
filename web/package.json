@@ -1,4 +1,6 @@
 {
   "private": true,
-  "type": "module"
+  "type": "module",
+  "scripts": { "test:browser": "node emu/browser_test.mjs" },
+  "devDependencies": { "playwright-core": "1.60.0" }
 }

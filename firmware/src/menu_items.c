@@ -19,17 +19,39 @@
 #define MI_SERIAL_NAME
 #define MI_SERIAL_TAB
 #endif
+#if FELUCCA_SAMPLER
+#include "usb_audio_mode.h"
+#define MI_USB_AUDIO_IN MI_USB_AUDIO,
+#define MI_USB_AUDIO_NAME "USB AUDIO",
+#define MI_USB_AUDIO_TAB MTAB_AUDIO,
+static uint8_t usb_audio_pref = USB_AUDIO_BOTH;
+static const char *const USB_AUDIO_NAME[USB_AUDIO_MODES] = {"BOTH", "EXT > FM1", "FM1 > EXT", "OFF"};
+#else
+#define MI_USB_AUDIO_IN
+#define MI_USB_AUDIO_NAME
+#define MI_USB_AUDIO_TAB
+#endif
+#if FELUCCA_USB_MIC
+static uint8_t sample_input_pref = SAMPLE_INPUT_EXT;    /* session only: boot remains a USB device */
+#define MI_SAMPLE_IN_ENUM MI_SAMPLE_IN,
+#define MI_SAMPLE_IN_NAME "SAMPLE IN",
+#define MI_SAMPLE_IN_TAB MTAB_AUDIO,
+#else
+#define MI_SAMPLE_IN_ENUM
+#define MI_SAMPLE_IN_NAME
+#define MI_SAMPLE_IN_TAB
+#endif
 #if BOARD_SMK37
 /* (SMK-37 Pro, SMK37_UX.md) KEY VELOCITY in CONTROL (question 8); no LEDS row (button LEDs A: on or off only): MI_LEDS
  * past MI_COUNT, so its setting stays and no tab shows it */
 enum { MI_COLOR, MI_PHEAD, MI_LARGE, MI_ANIM, MI_SCROFF, MI_HINTS, MI_HOLD, MI_ACCEL, MI_BPMLOCK, MI_SCLLED, MI_PREVIEW,
-       MI_RETURN, MI_KEEPS, MI_KVEL, MI_LOWCUT, MI_USB, MI_CLICK, MI_CLKLVL, MI_COUNTIN, MI_TUNE, MI_SYNC, MI_PPQN, MI_SYNCINV, MI_CLOCK, MI_CLKOUT, MI_ROUTE,
+       MI_RETURN, MI_KEEPS, MI_KVEL, MI_USB_AUDIO_IN MI_SAMPLE_IN_ENUM MI_LOWCUT, MI_USB, MI_CLICK, MI_CLKLVL, MI_COUNTIN, MI_TUNE, MI_SYNC, MI_PPQN, MI_SYNCINV, MI_CLOCK, MI_CLKOUT, MI_ROUTE,
        MI_AUTOCH, MI_TCH1, MI_TCH2, MI_TCH3, MI_TCH4, MI_TCH5, MI_TCH6, MI_NOTES, MI_CCOUT, MI_THRU, MI_REMOTE, MI_LEARN,
        MI_LCLEAR, MI_SERIAL_IN MI_RESTORE, MI_CPU, MI_CLK, MI_PANEL, MI_RESET, MI_ABOUT, MI_COUNT, MI_LEDS MI_SERIAL_OUT };
 static const char *const KVEL_N[SMK_KV_N] = {"DYNAMIC", "SOFT", "HARD", "FIXED 64", "FIXED 100", "FIXED 127"};
 #else
 enum { MI_COLOR, MI_PHEAD, MI_LARGE, MI_ANIM, MI_LEDS, MI_SCROFF, MI_HINTS, MI_HOLD, MI_ACCEL, MI_BPMLOCK, MI_SCLLED,
-       MI_PREVIEW, MI_RETURN, MI_KEEPS, MI_LOWCUT, MI_USB, MI_CLICK, MI_CLKLVL, MI_COUNTIN, MI_TUNE, MI_SYNC, MI_PPQN, MI_SYNCINV, MI_CLOCK, MI_CLKOUT, MI_ROUTE,
+       MI_PREVIEW, MI_RETURN, MI_KEEPS, MI_USB_AUDIO_IN MI_SAMPLE_IN_ENUM MI_LOWCUT, MI_USB, MI_CLICK, MI_CLKLVL, MI_COUNTIN, MI_TUNE, MI_SYNC, MI_PPQN, MI_SYNCINV, MI_CLOCK, MI_CLKOUT, MI_ROUTE,
        MI_AUTOCH, MI_TCH1, MI_TCH2, MI_TCH3, MI_TCH4, MI_TCH5, MI_TCH6, MI_NOTES, MI_CCOUT, MI_THRU, MI_REMOTE, MI_LEARN,
        MI_LCLEAR, MI_SERIAL_IN MI_RESTORE, MI_CPU, MI_CLK, MI_PANEL, MI_RESET, MI_ABOUT, MI_COUNT MI_SERIAL_OUT };
 #endif   /* ((Skiff U4, A3) HINTS; RESET SETTINGS, a row with no value: its dialog) */   /* ((Skiff U3, R8, R2) CLOCK, MIDI IN, TUNE: the unit's, GLOBAL's and SYSTEM's before; CPU: read) */   /* (1.1: the metronome's rows in
@@ -45,7 +67,7 @@ static const char *const MI_NAME[MI_COUNT] = {"THEME", "PLAYHEAD", "LARGE", "ANI
 #if BOARD_SMK37
                                               "KEY VELOCITY",
 #endif
-                                              "SPEAKER EQ", "USB LEVEL", "CLICK", "CLICK LEVEL", "COUNT-IN", "TUNE",
+                                              MI_USB_AUDIO_NAME MI_SAMPLE_IN_NAME "SPEAKER EQ", "USB LEVEL", "CLICK", "CLICK LEVEL", "COUNT-IN", "TUNE",
                                               "SYNC OUT", "SYNC PPQN", "SYNC INVERT",
                                               "CLOCK", "CLOCK OUT", "MIDI IN", "AUTO CHANNEL",
                                               "T1 CHANNEL", "T2 CHANNEL", "T3 CHANNEL", "T4 CHANNEL", "T5 CHANNEL", "T6 CHANNEL",
@@ -77,7 +99,7 @@ static const uint8_t MI_TAB[MI_COUNT] = {
 #if BOARD_SMK37
     MTAB_CONTROL,                                                           /* (SMK-37) KEY VELOCITY */
 #endif
-    MTAB_AUDIO, MTAB_AUDIO, MTAB_AUDIO, MTAB_AUDIO, MTAB_AUDIO,             /* SPEAKER EQ, USB LEVEL, CLICK, CLICK LEVEL,
+    MI_USB_AUDIO_TAB MI_SAMPLE_IN_TAB MTAB_AUDIO, MTAB_AUDIO, MTAB_AUDIO, MTAB_AUDIO, MTAB_AUDIO, /* SPEAKER EQ, USB LEVEL, CLICK, CLICK LEVEL,
                                                                              * COUNT-IN */
     MTAB_AUDIO,                                                             /* (Skiff U3) TUNE */
     MTAB_AUDIO, MTAB_AUDIO, MTAB_AUDIO,                                     /* SYNC OUT, SYNC PPQN, SYNC INVERT
@@ -125,7 +147,7 @@ static const menu_flag_t MENU_FLAGS[] = {
     {MI_ACCEL, PREF_ACCEL, {"OFF", "ON"}},            /* #52: ui_input.c accel */
     {MI_USB, PREF_USB_FIXED, {"MASTER", "FIXED"}},     /* fx.c fx_usb_fixed: FIXED, USB at the full level */
     {MI_BPMLOCK, PREF_BPM_LOCK, {"OFF", "ON"}},        /* #58: ON, SELECT sets the tempo with GLO held only (ui_input.c) */
-    {MI_SERIAL, PREF_SERIAL_OFF, {"ON", "OFF"}},       /* #67: OFF, no serial console (usb_serial_apply) */
+    {MI_SERIAL, PREF_SERIAL_OFF, {"ON", "OFF"}},       /* #67: OFF, no serial console (usb_settings_apply) */
     {MI_RESTORE, PREF_RESTORE_OFF, {"ON", "OFF"}},     /* 1.2, #130: OFF, no autosave, power-on as new (project.c) */
     {MI_SCLLED, PREF_SCALE_LEDS, {"OFF", "ON"}},      /* 1.2, Discussion #127: ON, the keys show the scale (ui_input.c) */
     {MI_KEEPS, PREF_KEEP_SENDS, {"OFF", "ON"}},       /* (2.5) ON: a sound load keeps the sends (params.c param_kept) */
@@ -163,12 +185,20 @@ static uint32_t sync_get(uint32_t row)                 /* (PPQN - 1 stored XOR 1
  * A change from the editor (MENU_SET) waits 200 ms (menu_serial_at) so its reply leaves before the device drops off
  * the bus: the whole device re-enumerates, USB-MIDI and audio too */
 static uint32_t menu_serial_at;                        /* fm1_ms | 1 of the editor's change; 0 none */
-static void usb_serial_apply(void)
+static void usb_settings_apply(void)
 {
 #if FELUCCA_CDC
     if (menu_serial_at && fm1_ms - menu_serial_at < 200u)
         return;
     menu_serial_at = 0;
+#endif
+#if FELUCCA_SAMPLER
+    usb_audio_switch(usb_audio_pref, fm1_ms);
+#endif
+#if FELUCCA_USB_MIC
+    usb_mic_select(sample_input_pref == SAMPLE_INPUT_MIC);
+#endif
+#if FELUCCA_CDC
     usb_cdc_switch(FELUCCA_CDC_DEFAULT && !(ui_prefs & PREF_SERIAL_OFF));   /* (a FELUCCA_CDC_DEFAULT=0 build: off) */
 #endif
 }
@@ -184,6 +214,10 @@ static const menu_flag_t *menu_flag(uint32_t row)
 /* a row's value as 0..menu_n(row) - 1 in the order the menu steps it (LEDS: OFF DIM LO DIM HI INV, LEDS_MENU) */
 static uint32_t menu_n(uint32_t row)
 {
+#if FELUCCA_SAMPLER
+    if (row == MI_USB_AUDIO)
+        return USB_AUDIO_MODES;
+#endif
     return row == MI_COLOR ? NPALETTES + (uint32_t)cpal_stored() :   /* ((Skiff #27) CUSTOM, while stored) */
            row == MI_LOWCUT || row == MI_RETURN || (row >= MI_CLICK && row <= MI_COUNTIN) ? 3u :
            row == MI_HOLD ? 4u : row == MI_LEDS ? LEDS_COUNT : row == MI_SCROFF ? NELEM(SCROFF_N) :
@@ -202,6 +236,12 @@ static uint32_t menu_get(uint32_t row)
     if (f)
         return ((ui_prefs | (uint32_t)ui_rec_prefs << 8 | (uint32_t)MIDI_BYTE << 16) & f->bit) != 0;
     switch (row) {
+#if FELUCCA_SAMPLER
+    case MI_USB_AUDIO: return usb_audio_pref;
+#endif
+#if FELUCCA_USB_MIC
+    case MI_SAMPLE_IN: return sample_input_pref;
+#endif
     case MI_COLOR: return cpal_on() ? NPALETTES : settings.palette % NPALETTES;   /* ((Skiff #27) CUSTOM: last) */
     case MI_PHEAD: return ui_ph_line != 0;
     case MI_LOWCUT: return settings.lowcut % 3u;
@@ -240,6 +280,12 @@ static const char *menu_vname(uint32_t row, uint32_t v)
     if (f)
         return f->name[v & 1u];
     switch (row) {
+#if FELUCCA_SAMPLER
+    case MI_USB_AUDIO: return USB_AUDIO_NAME[v % USB_AUDIO_MODES];
+#endif
+#if FELUCCA_USB_MIC
+    case MI_SAMPLE_IN: return v ? "USB MIC" : "EXT USB";
+#endif
     case MI_COLOR: return v < NPALETTES ? UI_PALETTES[v].name : "CUSTOM";
     case MI_PHEAD: return v & 1u ? "LINE" : "THEME";
     case MI_LOWCUT: return SPK_EQ[v % 3u];
@@ -313,7 +359,7 @@ static const char *menu_vname(uint32_t row, uint32_t v)
 }
 /* set a row (v below menu_n(row)) and do what the menu does on a change: the palette, the EQ and USB LEVEL at once;
  * LARGE, ANIM, LEDS, HOLD, the flags are read where they are used, every frame;
- * USB SERIAL when the menu has closed (usb_serial_apply). Saved by the caller (menu_close, the editor) */
+ * USB AUDIO / SERIAL when the menu has closed (usb_settings_apply). Saved by the caller (menu_close, the editor) */
 static void menu_put(uint32_t row, uint32_t v)
 {
     const menu_flag_t *f = menu_flag(row);
@@ -328,6 +374,12 @@ static void menu_put(uint32_t row, uint32_t v)
         return;
     }
     switch (row) {
+#if FELUCCA_SAMPLER
+    case MI_USB_AUDIO: usb_audio_pref = (uint8_t)(v % USB_AUDIO_MODES); break;
+#endif
+#if FELUCCA_USB_MIC
+    case MI_SAMPLE_IN: sample_input_pref = v ? SAMPLE_INPUT_MIC : SAMPLE_INPUT_EXT; break;
+#endif
     case MI_COLOR:                                     /* ((Skiff #27) CUSTOM: the stored colours in their look) */
         CPAL_BYTE = (uint8_t)(v >= NPALETTES ? CPAL_BYTE | 2u : CPAL_BYTE & ~2u);
         settings.palette = v >= NPALETTES ? CPAL_BYTE >> 2 & 7u : v;   /* (a look past QUARK: palette_set wraps it) */
@@ -384,6 +436,13 @@ static void settings_reset(void)
     menu_put(MI_COLOR, UI_SKIFF_INDEX);
     ui_prefs = PREF_BPM_LOCK;
     fx_usb_fixed = 0;
+#if FELUCCA_SAMPLER
+    menu_put(MI_USB_AUDIO, USB_AUDIO_BOTH);
+    sample_norm_pref = 1;
+#endif
+#if FELUCCA_USB_MIC
+    menu_put(MI_SAMPLE_IN, SAMPLE_INPUT_EXT);
+#endif
     ui_rec_prefs &= (uint8_t)~(PREF_SCALE_LEDS >> 8);
     menu_put(MI_CLICK, 0);
     menu_put(MI_CLKLVL, 1);

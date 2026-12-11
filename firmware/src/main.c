@@ -52,6 +52,10 @@ void fm1_timer5_irq(void)
         if (usb_due)
             uac_service();
 #endif
+#if FELUCCA_USB_MIC && USB_SAMPLE_RX
+        if (usb_due && uh.on && sample_modal)
+            usb_mic_poll();
+#endif
         if (usb_due && usb.up && usb.config)
             ep1_tx();                           /* ((2.2) MIDI OUT as its audio plays, the render or not) */
         t5_nested_ticks += fm1_ticks() - t0;
@@ -183,7 +187,7 @@ static void fm1_main(void)
 #endif
     if (settings_init())                                /* a new unit: the SKIFF palette, and BPM LOCK on (DESIGN.md */
         ui_prefs |= PREF_BPM_LOCK;                      /* rule 3: the tempo with GLO held, #58) */
-    usb_serial_apply();                                 /* (#67: the saved USB SERIAL before usb_start) */
+    usb_settings_apply();                               /* the saved USB profiles before usb_start */
     lcd_init();
     draw_splash();                                      /* ui_draw.c (1.1.5) */
     if (felucca_dbg.magic != DBG_MAGIC) {
@@ -360,9 +364,19 @@ static void fm1_main(void)
             }
         }
 #if FELUCCA_OTA
-        ed_service();                                   /* web editor SysEx */
-        ota_service();                                  /* M-UPGRADE handshake */
-        if (usb.ota_req) {                              /* M-UPGRADE upgrade command */
+#if FELUCCA_SAMPLER
+        if (!sample_modal) {
+#endif
+            ed_service();                               /* web editor SysEx */
+            ota_service();                              /* M-UPGRADE handshake */
+#if FELUCCA_SAMPLER
+        }
+#endif
+        if (usb.ota_req
+#if FELUCCA_SAMPLER
+            && !sample_modal
+#endif
+        ) {                                             /* M-UPGRADE upgrade command */
             usb.ota_req = 0;
             panic_req = (1u << NTRK) - 1u;               /* every track (bit per track) */
             scr_wake_now();                             /* (its progress on the screen) */
@@ -408,7 +422,10 @@ static void fm1_main(void)
         while (fm1_ms - m < 15u) {                               /* ~60 UI frames/s at most */
             ui_input();
 #if FELUCCA_OTA
-            ed_service();                       /* editor replies without waiting for the next frame */
+#if FELUCCA_SAMPLER
+            if (!sample_modal)
+#endif
+                ed_service();                   /* transfers wait while the recorder owns its scratch */
 #endif
         }
     }

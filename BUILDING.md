@@ -96,6 +96,11 @@ at the note's pitch instead, and the screen says NO SAMPLE.
 
 ## Browser emulator
 
+Hybrid builds can generate and compile the browser version directly with
+`python tools/build_browser.py`; a native build is not a prerequisite.
+See [BROWSER.md](BROWSER.md) for the shared firmware recorder, and
+[NATIVE.md](NATIVE.md) for the Windows native build and hardware-validation status.
+
 ```
 ./build.sh
 web/emu/build.sh
@@ -105,7 +110,8 @@ python3 -m http.server -d build 8790        # open http://localhost:8790/emu/ (t
 `web/emu/felucca_web.c` builds the firmware's sources as the host tests do, against a simulated FM-1, and
 Emscripten compiles it to WebAssembly (`build/emu/felucca.wasm`, with `index.html`, `worklet.js` and the font in `fonts/`). The page
 keeps the flash's storage sectors (projects, user presets, settings) in the browser. Not emulated: USB (audio,
-MIDI out, the editor, updates), TRS MIDI and the user sample slots. The site has it at
+MIDI out, the editor, updates) and TRS MIDI. Hybrid additionally feeds simulated USB
+PCM into the actual C recorder and persists its user sample slots. The upstream site has it at
 <https://illuminus5.github.io/skiff/try/> (`web/make_site.py` copies `build/emu` there: build it with `EMU_PREVIEW=0` after
 the release build). It is Felucca's, after X0X's: <https://hugelton.github.io/Felucca/webapp/try/> runs Felucca.
 

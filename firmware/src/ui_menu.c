@@ -5,7 +5,7 @@
  * No BACK row: HOME closes it (ui_input.c). The two-valued rows are bits of ui_prefs (MENU_FLAGS). PRESETS scrolls from
  * ABOUT through all credits (OCT- back to the tabs). ui.menu: 1 the tabs, 2 information. */
 /* ------------------------------------------------------------ menu --- */
-/* (the rows, their values and names, usb_serial_apply: menu_items.c) */
+/* (the rows, their values and names, usb_settings_apply: menu_items.c) */
 
 /* https://github.com/illuminus5/skiff, QR version 3, correction M, mask 3 (tools/gen_qr.py).
  * One row per word, leftmost module in bit 0; the constant matrix needs no encoder or RAM. */

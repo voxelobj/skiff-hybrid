@@ -58,6 +58,9 @@ typedef struct {
     uint32_t grid[SLC_GRID];         /* decoder state before sample k * len / SLC_GRID: */
                                      /* (uint16_t)predictor | step index << 16 | segment << 24 */
     uint32_t apos[SLC_AUTO], ast[SLC_AUTO];   /* AUTO slice starts (apos[0] = 0) and their states */
+#if FELUCCA_SAMPLER
+    uint16_t norm_q8;
+#endif
 } slc_src_t;
 
 static const slc_src_t SLC_BREAK = SLC_BREAK_INIT;
@@ -291,6 +294,9 @@ static void slc_user_scan(uint32_t k, int valid)
     if (!s->nseg)
         return;
     s->rate = usr_zone[k][0].rate;
+#if FELUCCA_SAMPLER
+    s->norm_q8 = usr_norm_q8[k];
+#endif
     slc_scan(s, at);
     RING_PUBLISH();
     s->len = at;
@@ -515,6 +521,9 @@ static inline int slc_fwd(const slc_src_t *s, voice_t *v, slc_dec_t *d, int loop
         slc_loop_fwd(s, v, d);
     }
     *x = slc_dec_next(s, d);
+#if FELUCCA_SAMPLER
+    *x = smp_normalize(*x, s->norm_q8);
+#endif
     return 1;
 }
 static inline int slc_rev(const slc_src_t *s, voice_t *v, int16_t *rb, int loop, int32_t *x)
@@ -537,6 +546,9 @@ static inline int slc_rev(const slc_src_t *s, voice_t *v, int16_t *rb, int loop,
         v->s[0] = (int32_t)ws;
     }
     *x = rb[q - ws];
+#if FELUCCA_SAMPLER
+    *x = smp_normalize(*x, s->norm_q8);
+#endif
     v->ph[0] = q;
     return 1;
 }

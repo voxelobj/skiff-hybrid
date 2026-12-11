@@ -47,6 +47,7 @@ static struct { volatile uint32_t notes, buttons, virt, vtap, vack, vbtn, vkey, 
 #include "../firmware/src/voice.c"
 #include "../firmware/src/slicer.c"
 #include "../firmware/src/fx.c"
+#include "../firmware/src/sample_record.c"
 static void fm1_delay_ms(uint32_t ms) { (void)ms; }
 #include "../firmware/src/usb.c"
 #include "../firmware/src/midi_uart.c"                /* TRS MIDI IN: its parser (um_byte) feeds midi_in_q */

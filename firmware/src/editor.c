@@ -389,7 +389,9 @@ static int ed_flash_stop(void)
 #include "editor_fm6.c"
 #include "editor_menu.c"
 #include "editor_project.c"                         /* (Skiff W3) TRANSPORT, PROJ_NAME */
+#if FELUCCA_LEGACY_ARRANGER
 #include "editor_song.c"                            /* (Skiff W3) POOL, LIST, PERFORM */
+#endif
 
 /* MOTION's reply: the records of track k as (step, id, v14), a lock's id without its MOTION_LOCK bit (a 7-bit SysEx
  * byte); kinds (1.1: the ops 5..7): then one byte per record, in the same order, 0 automation, 1 lock. The query and
@@ -427,8 +429,10 @@ static int ed_args_ok(uint32_t cmd, const uint8_t *a, uint32_t n)
         return n == 3u;
     case ED_TRANSPORT: case ED_PROJ_NAME:
         return ed_project_args_ok(cmd, a, n);
+#if FELUCCA_LEGACY_ARRANGER
     case ED_POOL: case ED_LIST: case ED_PERFORM: case ED_LIST2:
         return ed_song_args_ok(cmd, a, n);
+#endif
     case ED_KIT_GET:                                   /* (Skiff W3) a lane; a lane and its 15 values, each in range */
         return n == 1u && a[0] < 8u;
 #if FELUCCA_CAST
@@ -465,7 +469,7 @@ static int ed_args_ok(uint32_t cmd, const uint8_t *a, uint32_t n)
                 (n == 6u && (a[1] == 3u || a[1] == 5u)) || (n == 4u && a[1] == 4u) || (n == 3u && a[1] == 6u)) &&
                a[0] < NTRK;
     case ED_SONG:
-        return n && (a[0] == 1u || n == 1u);
+        return FELUCCA_LEGACY_ARRANGER && n && (a[0] == 1u || n == 1u);
     default:
         return 1;                                  /* variable payloads validate in their handler */
     }
@@ -558,7 +562,9 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
     if (ed_fm6_handle(cmd, a, na)) { ed_send(); return; }
     if (ed_menu_handle(cmd, a, na)) { ed_send(); return; }
     if (ed_project_handle(cmd, a, na)) { ed_send(); return; }
+#if FELUCCA_LEGACY_ARRANGER
     if (ed_song_handle(cmd, a, na)) { ed_send(); return; }
+#endif
     switch (cmd) {
     case ED_MOTION: {
         track_t *t = &trk[a[0]]; uint32_t rc = 0;
@@ -599,9 +605,11 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
             0x49, 1, P_COUNT & 127u, P_COUNT >> 7, P_E0 & 127u, P_E0 >> 7,   /* (Skiff 1.3) wide ids: P_COUNT and
                                          * P_E0 in two bytes; a track id from 128 on as scope 2 (ED_TID), a motion
                                          * record's from 128 on with bit 6 of its step byte */
+#if FELUCCA_LEGACY_ARRANGER
             0x58, 1, ED_SONG2,                          /* (2.0) the song's LIST2, NEW, COPY+, CHAIN, ONCE, the pool's
                                                          * EMPTY, CLEAR UNUSED (editor_song.c; last: an editor before
                                                          * reads up to 49 01 only) */
+#endif
 #if FELUCCA_CAST
             0x59, 1, BOARD_SMK37 ? 4u : 3u,             /* (Skiff Studio) the cast, cmd 83 (cast.c): bit 0 the FM-1's
                                                          * records; (2.7) bit 1 PANEL, cmd 84 (ed_panel, the FM-1's);
@@ -1015,12 +1023,14 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
         ed_v(t->p[id]);
         break;
     }
+#if FELUCCA_LEGACY_ARRANGER
     case ED_SONG:                                          /* (Skiff phase 5: no project-slot song) always empty: */
         if (!na || a[0] > 3u) return;                      /* a set or PLAY refused (rc 1), STOP stops */
         if (a[0] == 3u) transport_req = 2;
         ed_b(a[0]); ed_b(a[0] == 1u || a[0] == 2u); ed_b(0);
         ed_b(0); ed_b(0); ed_b(0);
         break;
+#endif
     default:
         return;
     }

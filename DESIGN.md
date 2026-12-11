@@ -689,3 +689,37 @@ read every 400 ms while it is there. No firmware of its own and no setting: it w
 
 **Still open:**
 - the 20 MHz LCD clock, `LCD_BAUD=2`, to try on hardware.
+
+## Hybrid Lab (browser only)
+
+The local browser build keeps SKIFF's original six-track panel, engines, effects and
+sequencer. An additional sampler panel imports decoded audio or records an audio
+input / shared tab. The selected mono excerpt is resampled to 22050 Hz and encoded
+into the existing FSMP / IMA ADPCM format, up to 80 KiB per USR1–USR3 bank.
+Loading requires stopped transport, validates the complete image and CRC before
+changing the virtual NOR, ends live notes, and changes only the target track's
+sound to SAMPLE with that bank, keeping its steps. Banks are shared by tracks.
+The three banks and ordinary SKIFF storage sectors persist in the browser.
+Browser capture and these exports are not an implementation of physical USB input.
+See BROWSER.md for the controls, build, tests and hardware work still outstanding.
+
+## On-device USB sampler (Hybrid)
+
+On HOME, with a SAMPLE track selected and transport stopped, HOME + OCT+ opens
+USB SAMPLE. REC keeps its ordinary note-recording behaviour outside that screen.
+Before a take the knobs select USR1–USR3, the sample rate and the pad mode. REC
+starts and stops capture. The take can be trimmed as a whole or as 16 independently
+editable slices. The waveform shows the active START and END. On HOME,
+HOME + OCT− reopens the selected track's saved take for trimming. The bank stores the original stream and the zone boundaries with
+decoder states. Each slice maps to one of the 16 white keys. SAVE commits the take
+(a second SAVE confirms replacing a populated bank), and HOME discards it.
+USB input is stereo signed 16-bit PCM at 44100 Hz. Groups of 2, 4 or 6 frames
+are averaged to mono and encoded directly to IMA ADPCM in RAM.
+The 80 KiB bank limit ends a take automatically. Empty or damaged takes cannot save.
+While the screen is open synthesis is paused and the existing delay RAM is borrowed;
+no extra sample-sized allocation is added. Exiting clears the borrowed delay line.
+Only a confirmed SAVE erases the selected sample bank. Data is written and read back
+before the FSMP header is published last. Projects, presets, patterns and boot areas
+are outside the recorder's write allow-list. USB reset/disconnect ends an active take.
+The browser emulator feeds the same C capture path and displays the same firmware
+screen; its source picker represents the computer sending audio over USB.

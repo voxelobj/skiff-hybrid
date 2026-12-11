@@ -97,8 +97,8 @@ static int mom_turn(uint32_t k, int32_t s)
         d = &TP[MIX_ID[k & 3u]];
     } else {
         if (act_cols() || lock_held() || !(pg->scope == SC_TRACK || pg->scope == SC_ENGINE || pg->scope == SC_GLOBAL) ||
-            pg->graph == GR_EVENTS || pg->graph == GR_SONG || pg->graph == GR_BROWSE || pg->graph == GR_USER ||
-            pg->graph == GR_BANK || sheet_of(pg->graph) || (pg->graph == GR_SLICES && k < 2u) ||
+            pg->graph == GR_EVENTS || (FELUCCA_LEGACY_ARRANGER && pg->graph == GR_SONG) || pg->graph == GR_BROWSE || pg->graph == GR_USER ||
+            (FELUCCA_LEGACY_ARRANGER && pg->graph == GR_BANK) || sheet_of(pg->graph) || (pg->graph == GR_SLICES && k < 2u) ||
             (pg->graph == GR_MOD && k == 0u))
             return 0;
         d = page_desc(pg, k, &vp);
@@ -162,7 +162,7 @@ static uint32_t grid_leds(void)
         uint32_t p = key_place(k), on;
         if (!key_black(k)) {
             uint32_t i = ui.bank * 16u + p;
-            on = i < len && ((acc ? step_accents(&t->step[i]) : step_lanes(&t->step[i])) & b) != 0u;
+            on = i < len && ((acc ? grid_accents(t, &t->step[i]) : grid_lanes(t, &t->step[i])) & b) != 0u;
             on ^= (uint32_t)(p == ph);
         } else {
             on = p < NLANE ? p == ui.lane : p == GK_ACC ? acc : len > 16u;
@@ -186,7 +186,7 @@ static uint32_t grid_beats(void)
         uint32_t p = key_place(k), i = ui.bank * 16u + p;
         if (key_black(k) || p % 4u || i >= len || p == ph)
             continue;
-        m |= (uint32_t)(((acc ? step_accents(&t->step[i]) : step_lanes(&t->step[i])) & b) == 0u) << k;
+        m |= (uint32_t)(((acc ? grid_accents(t, &t->step[i]) : grid_lanes(t, &t->step[i])) & b) == 0u) << k;
     }
     return m;
 }
@@ -404,7 +404,11 @@ static void ui_leds(void)
         led_put(nl, panel.btn[B_FX], 1);                /* FX LATCH: lit while an effect or a macro is on */
     if (ui.layer)                                       /* the layer's button breathes while its map is up */
         led_put(nb, panel.btn[layer_btn()], 1);
-    led_put(mode == LEDS_INV ? nb : nl, panel.btn[B_REC], song.rec != 0u && ui.layer != LAYER_REC);   /* (its layer:
+    led_put(mode == LEDS_INV ? nb : nl, panel.btn[B_REC],
+#if FELUCCA_SAMPLER
+            sample_modal ? srec.state == SR_RECORD :
+#endif
+            song.rec != 0u && ui.layer != LAYER_REC);   /* (its layer:
                                                          * it breathes; (2.7, #134) INV: armed, it breathes) */
     k = oct_leds();
     led_put(nl, panel.btn[B_OCTDN], (int)(k & 1u));
@@ -522,12 +526,12 @@ static void tracks_edit(uint32_t slot, int32_t steps)
 /* SEQ > NOTES' piano roll (not the DRUM grid, whose white keys stay its steps): where step recording writes */
 static int roll_on(void)
 {
-    return !ui.home && !ui.menu && !ui.confirm && song.seq_mode && step_page(cur_page()->graph) && !drum_track(TSEL);
+    return !ui.home && !ui.menu && !ui.confirm && song.seq_mode && cur_page()->graph == GR_ROLL && !drum_track(TSEL);
 }
 
-/* REC tap on every page: arm / disarm recording on the selected track without navigating; arming while stopped
- * starts the transport too (live recording), except on NOTES' piano roll (1.2, Discussion #133): there it arms step
- * recording and the transport stays stopped: the keys write the cursor step (seq_entry), PLAY then records live.
+/* REC tap on every page: arm / disarm recording on the selected track without navigating.
+ * REC starts live recording from stop, except on NOTES' piano roll (seq_entry).
+ * Hybrid with internal clock: PLAY during live recording stops and waits for a white key.
  * Armed and playing, STEP's keys record live (at the play head) instead of writing the cursor step.
  * (1.4.1) Several tracks can be armed (MIDI IN records each on its channel); REC on an armed track disarms them all,
  * as its LED (lit while any is armed) says: one track armed, another selected, REC no longer looked stuck */
@@ -536,6 +540,10 @@ static int rec_tap(void)                                /* 1: the arming changed
 {
     uint8_t bit = (uint8_t)(1u << song.sel);
     song.rec = (uint8_t)(song.rec & bit ? 0u : song.rec | bit);
+#if FELUCCA_SAMPLER
+    if (!song.rec)
+        rec_wait_key = 0;
+#endif
     ui.force = 1;                                     /* also refresh the status on MENU / ABOUT */
     rec_pass_undo((song.rec & bit) != 0u);            /* ((Skiff U2) what this arming records: one undo) */
     if ((song.rec & bit) && !song.playing && !seq_counting() && roll_on()) {
@@ -558,9 +566,28 @@ static int layer_play(void);
 static void play_press(void)
 {
     sl_on = 0;                                          /* ((2.5) a PLAY of its own: not SONG's entry (seq.c seq_go) */
+#if FELUCCA_SAMPLER
+    if (rec_wait_key || transport_req == TRANSPORT_STOP_WAIT_KEY) {
+        if (transport_req == TRANSPORT_STOP_WAIT_KEY)
+            transport_req = 2;
+        rec_wait_key = 0;
+        ui.force = 1;
+        return;
+    }
+    if (hy_song_play())
+        return;
+#endif
     if (layer_play())
         return;
-    if (lists.song == SONG_ONCE && !song.playing && !seq_counting()) {
+#if FELUCCA_SAMPLER
+    if (!song.g[G_CLOCK] && !song.grid && !ui.menu && !ui.confirm &&
+        (song.rec & (1u << song.sel))) {
+        transport_req = TRANSPORT_STOP_WAIT_KEY;
+        ui.force = 1;
+        return;
+    }
+#endif
+    if (FELUCCA_LEGACY_ARRANGER && lists.song == SONG_ONCE && !song.playing && !seq_counting()) {
         song_top();                                     /* ((2.0, #47) SONG ONCE: from every track's first entry) */
     } else if (song.playing || seq_counting()) {
         transport_req = 2;
@@ -1122,14 +1149,14 @@ static void sel_copy(const track_t *t)
         lane = ui.lane;
     clip.at = lane != CLIP_ALL ? at : 0u;
     for (b0 = sel_lo(); b0 <= sel_hi() && b0 < NSTEP; b0++)
-        if (sel_step(t, b0) && (lane == CLIP_ALL || ((t->step[b0].hit >> lane) & 1u)))
+        if (sel_step(t, b0) && (lane == CLIP_ALL || ((grid_lanes(t, &t->step[b0]) >> lane) & 1u)))
             break;
     if (b0 > sel_hi() || b0 >= NSTEP) {
         if (lane == CLIP_ALL) {
             ui_message("NOTHING TO COPY");
         } else {
             str_cpy(b, "NO ", sizeof b);
-            str_cpy(b + 3, drum_lane_name(t, lane), 8);
+            str_cpy(b + 3, grid_lane_name(t, lane), 8);
             str_cpy(b + str_len(b), " TO COPY", 9);
             ui_message(b);
         }
@@ -1140,12 +1167,12 @@ static void sel_copy(const track_t *t)
         step_clear(&clip.step[i]);
     for (i = b0; i <= sel_hi() && i < len && i - b0 < CLIP_N; i++) {
         step_t *c = &clip.step[i - b0];
-        if (!sel_step(t, i) || (lane != CLIP_ALL && !((w[i].hit >> lane) & 1u)))
+        if (!sel_step(t, i) || (lane != CLIP_ALL && !((grid_lanes(t, &w[i]) >> lane) & 1u)))
             continue;
         ed_vals(c, &w[i]);
-        if (!nsel.picked && w[i].hit) {
+        if (!nsel.picked) {
             c->hit = lane == CLIP_ALL ? w[i].hit : (uint8_t)(1u << lane);
-            c->acc = w[i].acc & c->hit;
+            c->acc = lane == CLIP_ALL ? w[i].acc & c->hit : (uint8_t)(grid_accents(t, &w[i]) & c->hit);
         }
         for (k = 0; lane == CLIP_ALL && k < w[i].n; k++) {
             if (!sel_voice(i, k) || step_tied(&w[i], k))
@@ -1164,7 +1191,7 @@ static void sel_copy(const track_t *t)
         str_cpy(b + 7, "ALL LANES", 10);
     } else {
         if (lane != CLIP_ALL) {                       /* COPIED KICK 4 STEPS */
-            str_cpy(b + 7, drum_lane_name(t, lane), 8);
+            str_cpy(b + 7, grid_lane_name(t, lane), 8);
             str_cpy(b + str_len(b), " ", 2);
         }
         fmt_int(b + str_len(b), clip.n);
@@ -1213,7 +1240,7 @@ static void sel_paste(track_t *t)
     str_cpy(b, "PASTED", sizeof b);
     if (on) {                                         /* PASTED ON CLAP */
         str_cpy(b + 6, " ON ", 5);
-        str_cpy(b + 10, drum_lane_name(t, ui.lane), 8);
+        str_cpy(b + 10, grid_lane_name(t, ui.lane), 8);
     }
     ui_message(b);
 }
@@ -1323,7 +1350,7 @@ static void grid_keys(uint32_t pressed)
                 const step_t *st = &TSEL->step[i];
                 uint64_t b = (uint64_t)1 << i;
                 uint32_t acc = (uint32_t)black_held(GK_ACC);
-                if (((acc ? step_accents(st) : step_lanes(st)) >> ui.lane) & 1u) {
+                if (((acc ? grid_accents(TSEL, st) : grid_lanes(TSEL, st)) >> ui.lane) & 1u) {
                     ui.plk_rm |= b;
                     ui.plk_acc = acc ? ui.plk_acc | b : ui.plk_acc & ~b;
                     ui.plk_lane = ui.lane;
@@ -1428,7 +1455,7 @@ static void lock_clear(uint64_t held)
 static void step_edit(uint32_t slot, int32_t steps)
 {
     track_t *t = TSEL;
-    if (drum_track(t)) {
+    if (grid_page(t, cur_page()->graph)) {
         grid_edit(slot, steps);
         return;
     }
@@ -1513,7 +1540,7 @@ static void edit_param(uint32_t slot, int32_t steps)
         ev_knob(slot, steps);
         return;
     }
-    if (pg->graph == GR_SONG) {                           /* (Skiff phase 5) SONG */
+    if (FELUCCA_LEGACY_ARRANGER && pg->graph == GR_SONG) {                           /* (Skiff phase 5) SONG */
         song_knob(slot, steps);
         return;
     }
@@ -1572,12 +1599,13 @@ static void edit_param(uint32_t slot, int32_t steps)
     }
     if (pg->graph == GR_SLOTS && slot == 2u) {            /* ((2.5, the user's 3A) PROJECT's KNOB 3: LOAD (a used */
         int32_t st = ui.act == 3u ? 1 + (int32_t)ui.act2 : 0;   /* slot), NEW, CLEAR SONG, CLEAR TRACKS; left past */
-        st = clamp(st + steps, 0, project_used((uint32_t)song.g[G_SLOT] - 1u) ? 4 : 3);   /* the first: none picked */
+        int32_t count = project_used((uint32_t)song.g[G_SLOT] - 1u) ? 4 : 3;
+        st = clamp(st + steps, 0, count - !FELUCCA_LEGACY_ARRANGER);   /* the first: none picked */
         ui.act = st ? 3u : ui.act == 3u ? 0u : ui.act;
         ui.act2 = (uint8_t)(st ? st - 1 : 0);
         return;
     }
-    if (pg->graph == GR_BANK && slot == 3u) {             /* ((2.0, #46) PATTERNS' KNOB 4: the ACTION, OCT+ does it */
+    if ((FELUCCA_LEGACY_ARRANGER && pg->graph == GR_BANK) && slot == 3u) {             /* ((2.0, #46) PATTERNS' KNOB 4: the ACTION, OCT+ does it */
         ui.bact = (uint8_t)clamp((int32_t)ui.bact + (steps > 0 ? 1 : -1), 0, BA_N - 1);
         return;
     }
@@ -1591,7 +1619,7 @@ static void edit_param(uint32_t slot, int32_t steps)
             ui.uslot = (uint8_t)clamp((int32_t)ui.uslot + steps, 0, UP_SLOTS - 1);
         return;
     }
-    if (pg->graph == GR_BANK) {                           /* (Skiff phase 5) PATTERNS: KNOB 1 the pattern, 01 .. 64 */
+    if (FELUCCA_LEGACY_ARRANGER && pg->graph == GR_BANK) {                           /* (Skiff phase 5) PATTERNS: KNOB 1 the pattern, 01 .. 64 */
         if (slot == 0u)
             ui.bslot = (uint8_t)clamp((int32_t)ui.bslot + steps, 0, NPAT - 1);
         return;
@@ -1691,7 +1719,7 @@ static void act_do(void)
         ev_oct();
         return;
     }
-    if (cur_page()->graph == GR_SONG) {                   /* (Skiff phase 5) the pick in, or the entry played */
+    if (FELUCCA_LEGACY_ARRANGER && cur_page()->graph == GR_SONG) {                   /* (Skiff phase 5) the pick in, or the entry played */
         if (song_pick() == SPICK_CLEAR) {                 /* ((Skiff U2) CLEAR: the entry's dialog) */
             sg.pick = 0;
             song_edit();
@@ -1707,7 +1735,7 @@ static void act_do(void)
         return;
     }
 #endif
-    if (cur_page()->graph == GR_BANK) {                   /* (Skiff phase 5) the pool view: CLEAR the pattern picked,
+    if (FELUCCA_LEGACY_ARRANGER && cur_page()->graph == GR_BANK) {                   /* (Skiff phase 5) the pool view: CLEAR the pattern picked,
                                                          * after its dialog, when nothing uses it (bank.c pool_clear);
                                                          * ((2.0, #46) KNOB 4's ACTION: or EMPTY it, or CLEAR UNUSED) */
         uint32_t id = ui.bslot % NPAT, n;
@@ -1955,7 +1983,8 @@ static void presets_turn(int32_t s)
             cursor_turn(s);
             cursor_audition();                            /* ((1.3) STEP PREVIEW) */
         }
-    } else if (g == GR_USER || g == GR_BANK || g == GR_SLOTS || g == GR_EVENTS || g == GR_SONG) {
+    } else if (g == GR_USER || g == GR_SLOTS || g == GR_EVENTS ||
+               (FELUCCA_LEGACY_ARRANGER && (g == GR_BANK || g == GR_SONG))) {
         edit_param(0, s);                                 /* KNOB 1's */
         ui.hot_col = 0;
         ui.hot_t = 40;
@@ -2184,6 +2213,12 @@ static void ui_input(void)
     int32_t s, sel = 0, ks[4] = {0, 0, 0, 0};
     static uint32_t lock_ms;                            /* BPM LOCK: the last locked SELECT turn (fm1_ms | 1; 0 none) */
     static uint8_t home_long;                           /* Skiff: HOME held past 0.7 s, the menu closed: MENU when let go */
+#if FELUCCA_SAMPLER
+    if (sample_record_input(pressed, notes)) {
+        home_long = 0;
+        return;
+    }
+#endif
 #if BOARD_SMK37
     smk_btn_seen = fm1_in.buttons;
 #endif
@@ -2192,7 +2227,11 @@ static void ui_input(void)
     unit_g_poll();                                      /* ((Skiff U3, R8) the unit's CLOCK MIDI IN TUNE) */
     clock_wait_poll();                                  /* (PLAY on an external clock that sends nothing: say so) */
     bank_poll();                                        /* (Skiff) a pattern switched in live: what went out kept */
-    song_poll();                                        /* (Skiff phase 5) SONG: each track's next entry staged */
+#if FELUCCA_SAMPLER
+    hy_song_poll();
+#endif
+    if (FELUCCA_LEGACY_ARRANGER)
+        song_poll();                                    /* SONG: each track's next entry staged */
 #if !FELUCCA_FM4 && FELUCCA_LEGACY
     for (k = 0; k < NTRK; k++)                          /* a DIGITAL sound any other way (the paths convert it */
         if (trk[k].eng_req == ENGI_DIGITAL)             /* already): FM6 (fm4_convert.c) */
@@ -2202,7 +2241,7 @@ static void ui_input(void)
     fx_usb_fixed = (ui_prefs & PREF_USB_FIXED) != 0u;   /* (MENU > USB LEVEL: fx.c, audio.c) */
     rp_apply();                                         /* (MENU > CLICK, CLICK LEVEL, COUNT-IN: click.c, seq.c) */
     if (!ui.menu)
-        usb_serial_apply();                             /* (MENU > USB SERIAL: when the menu has closed) */
+        usb_settings_apply();                           /* switch USB profiles when the menu closes */
     settings_later_poll();                              /* (Felucca #197: LIST / FAV written once the view is left) */
     follow_poll();                                      /* ((1.3, Felucca #242) the step pages follow the play position) */
     if (mom_poll(mom_down(), fx_map()))                 /* ((1.3) MOMENTARY: LFO let go (or the menu, a layer ..): back */
@@ -2227,6 +2266,9 @@ static void ui_input(void)
         home_long = 0;                                  /* MENU (first, so the layers see it this frame) */
         ui.msg_t = 0;
         ui.menu = 1;                                    /* (at the tab and row it was left at) */
+#if FELUCCA_SAMPLER
+        rec_wait_key = 0;
+#endif
         ui.confirm = 0;                                 /* (a clear dialog is cancelled, NAME too) */
         name_close();
         ui.force = 1;
@@ -2257,11 +2299,11 @@ static void ui_input(void)
     rec_own = ui.lock == LAYER_REC;                     /* (its press closes the REC layer: no arming) */
     if (shift_held() && ((pressed >> panel.btn[B_EDIT]) & 1u) && !ui.menu && !ui.confirm && !name_on() &&
         song.seq_mode && !ui.home && (step_page(cur_page()->graph) || cur_page()->graph == GR_FEEL ||
-                                      cur_page()->graph == GR_SONG)) {
+                                      (FELUCCA_LEGACY_ARRANGER && cur_page()->graph == GR_SONG))) {
         pressed &= ~(1u << panel.btn[B_EDIT]);          /* ((2.0) SHIFT + EDIT on NOTES, FEEL: the selection deleted, */
         shift_mark();                                   /* not EDIT's layer locked: EDIT held + HOME still locks it) */
         home_long = 0;
-        if (cur_page()->graph == GR_SONG)               /* ((2.5) on SONG: the entry emptied) */
+        if (FELUCCA_LEGACY_ARRANGER && cur_page()->graph == GR_SONG)               /* ((2.5) on SONG: the entry emptied) */
             song_del();
         else
             sel_delete(TSEL);
@@ -2430,19 +2472,24 @@ static void ui_input(void)
             uint32_t kind = ui.confirm;
             ui.confirm = 0;
             ui.force = 1;
+#if FELUCCA_SAMPLER
+            if (kind == CF_HY_BANK) {
+                hy_song_replace(ui.confirm_trk);
+            } else
+#endif
             if (kind == CF_OVR_PROJ) {                  /* overwrite: the NAME screen writes it */
                 name_open(NK_PROJ_SAVE, ui.confirm_trk & 3u);
             } else if (kind == CF_OVR_USER) {
                 name_open(NK_USER_SAVE, ui.confirm_trk);
             } else if (kind == CF_ERASE_USER) {
                 up_ui(1u, ui.confirm_trk);
-            } else if (kind == CF_ERASE_BANK) {         /* (Skiff phase 5) the pool view's CLEAR */
+            } else if (FELUCCA_LEGACY_ARRANGER && kind == CF_ERASE_BANK) { /* the pool view's CLEAR */
                 pool_clear(ui.confirm_trk);
-            } else if (kind == CF_EMPTY_BANK) {         /* ((2.0, #46) .. EMPTY, CLEAR UNUSED */
+            } else if (FELUCCA_LEGACY_ARRANGER && kind == CF_EMPTY_BANK) {
                 pool_empty(ui.confirm_trk);
-            } else if (kind == CF_CLEAR_UNUSED) {
+            } else if (FELUCCA_LEGACY_ARRANGER && kind == CF_CLEAR_UNUSED) {
                 pool_clear_unused();
-            } else if (kind == CF_CLEAR_ENTRY) {        /* (Skiff phase 5) SONG */
+            } else if (FELUCCA_LEGACY_ARRANGER && kind == CF_CLEAR_ENTRY) {
                 song_clear(ui.confirm_trk);
             } else if (kind == CF_CLEAR_MOTION) {
                 track_t *t = &trk[ui.confirm_trk % NTRK];
@@ -2455,7 +2502,7 @@ static void ui_input(void)
                 (void)project_erase(ui.confirm_trk & 3u);
             } else if (kind == CF_NEW_PROJ) {
                 project_new();
-            } else if (kind == CF_CLEAR_SONG) {         /* ((2.5, 3A) SAVE > PROJECT's KNOB 3) */
+            } else if (FELUCCA_LEGACY_ARRANGER && kind == CF_CLEAR_SONG) {
                 song_wipe();
             } else if (kind == CF_CLEAR_TRKS) {
                 tracks_wipe();
@@ -2490,6 +2537,11 @@ static void ui_input(void)
         enc_drop();
         return;
     }
+#if FELUCCA_SAMPLER
+    if (lytap == LAYER_EDIT && hy_song_page())
+        pressed |= 1u << panel.btn[B_EDIT];
+    else
+#endif
     if (lytap)                                          /* a layer's button acts on release (held: the layer) */
         layer_tap(lytap);
     if (home == BT_TAP)
@@ -2499,6 +2551,10 @@ static void ui_input(void)
         ui.force = 1;
     } else if (home == BT_TAP)                          /* HOME acts on release: a hold opens the menu */
         go_home();
+#if FELUCCA_SAMPLER
+    if (!lay && !shift_held() && hy_song_input(pressed, notes))
+        return;
+#endif
     cursor_fix();                                       /* LEN may have changed (knob, editor, load) */
     for (id = 0; id < FM1_NBTN; id++) {
         if (!((pressed >> id) & 1u))
@@ -2506,7 +2562,7 @@ static void ui_input(void)
         b = panel_btn_of(id);
         switch (b) {
         case B_PLAY:
-            if (shift_held() && !ui.home && cur_page()->graph == GR_SONG && !ui.menu && !ui.confirm && !name_on()) {
+            if (shift_held() && !ui.home && (FELUCCA_LEGACY_ARRANGER && cur_page()->graph == GR_SONG) && !ui.menu && !ui.confirm && !name_on()) {
                 shift_mark();                           /* ((2.5) SHIFT + PLAY on SONG: the song from the entry, */
                 home_long = 0;                          /* bank.c song_from) */
                 song_from();
@@ -2514,6 +2570,12 @@ static void ui_input(void)
                 play_press();
             break;
         case B_REC:                                     /* (Skiff U2) arms / disarms on the press, in a layer too; */
+#if FELUCCA_SAMPLER
+            if (hy_song_running) {
+                ui_message("TURN SONG OFF TO RECORD");
+                break;
+            }
+#endif
             if (!rec_own)                               /* SHIFT + REC: its layer, locked (above) */
                 rec_tap();
             break;
@@ -2568,7 +2630,7 @@ static void ui_input(void)
     } else if (act_cols() && (oct & 2u)) {              /* action pages: OCT+ does the picked action, */
         act_do();
     } else if (act_cols() && (oct & 1u)) {              /* OCT- drops it, or (none picked) goes HOME */
-        if (cur_page()->graph == GR_SONG)               /* ((Skiff phase 5) SONG: the pick, or the entry staged) */
+        if (FELUCCA_LEGACY_ARRANGER && cur_page()->graph == GR_SONG)               /* ((Skiff phase 5) SONG: the pick, or the entry staged) */
             song_back();
         else if (ui.act)
             ui.act = ui.act2 = 0;
@@ -2658,8 +2720,8 @@ static void ui_input(void)
             continue;
         }
         if (ui.home || pg->scope == SC_STEP || pg->scope == SC_TRK || page_desc(pg, k, &hv) ||
-            ((pg->graph == GR_USER || pg->graph == GR_BANK || pg->graph == GR_MOD) && k == 0u)
-            || (pg->graph == GR_SLICES && k < 2u) || pg->graph == GR_SONG || sheet_of(pg->graph)) {   /* (not an empty
+            ((pg->graph == GR_USER || (FELUCCA_LEGACY_ARRANGER && pg->graph == GR_BANK) || pg->graph == GR_MOD) && k == 0u)
+            || (pg->graph == GR_SLICES && k < 2u) || (FELUCCA_LEGACY_ARRANGER && pg->graph == GR_SONG) || sheet_of(pg->graph)) {   /* (not an empty
                                                          * column; (Skiff) SONG's four; a sheet's four) */
             ui.hot_col = (uint8_t)k;
             ui.hot_t = 40;

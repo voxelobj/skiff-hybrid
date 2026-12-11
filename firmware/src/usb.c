@@ -29,6 +29,13 @@
 #ifndef FELUCCA_UAC
 #define FELUCCA_UAC 0
 #endif
+#ifndef FELUCCA_SAMPLER
+#define FELUCCA_SAMPLER 0
+#endif
+#define USB_SAMPLE_RX (FELUCCA_SAMPLER && FELUCCA_UAC)
+#ifndef FELUCCA_USB_MIC
+#define FELUCCA_USB_MIC 0
+#endif
 #ifndef FELUCCA_UAC_48K
 #define FELUCCA_UAC_48K 1
 #endif
@@ -371,16 +378,32 @@ static __attribute__((noinline)) void mo_trs(uint32_t now)
  * .. 1.2's order (MIDI first). The interface numbers do not move. (2.2) That alone did not do it on macOS 13-15:
  * FELUCCA_UAC_MIDI_LAST moves the MIDI interface itself after the audio streaming one (the collection (a) + 1, (a) + 2
  * is then audio streaming, MIDI) */
-#if FELUCCA_UAC_AS_FIRST
+#if USB_SAMPLE_RX
+#define AC_COLL(a) (a) + 1, (a) + 2, (a) + 3
+#elif FELUCCA_UAC_AS_FIRST
 #define AC_COLL(a) (a) + 2, (a) + 1
 #else
 #define AC_COLL(a) (a) + 1, (a) + 2
 #endif
+#if USB_SAMPLE_RX
+#include "usb_audio_mode.h"
+#define D_AC_FROM_FM1                                                \
+    12, 0x24, 2, 1, 0x03, 0x06, 0, 2, 0x03, 0x00, 0, 0,              \
+    9, 0x24, 3, 2, 0x01, 0x01, 0, 1, 0,
+#define D_AC_TO_FM1                                                  \
+    12, 0x24, 2, 3, 0x01, 0x01, 0, 2, 0x03, 0x00, 0, 0,              \
+    9, 0x24, 3, 4, 0x01, 0x03, 0, 3, 0,
+#define D_AC(a)                                                                                      \
+    9, 4, (a), 0, 0, 1, 1, 0, 0,                                                                     \
+    11, 0x24, 1, 0x00, 0x01, 53, 0, 3, AC_COLL(a),                                                   \
+    D_AC_FROM_FM1 D_AC_TO_FM1
+#else
 #define D_AC(a)                                                                                      \
     9, 4, (a), 0, 0, 1, 1, 0, 0,                                                                     \
     10, 0x24, 1, 0x00, 0x01, 31, 0, 2, AC_COLL(a),         /* AC header 1.00: audio + MIDI streaming */ \
     12, 0x24, 2, 1, 0x03, 0x06, 0, 2, 0x03, 0x00, 0, 0,    /* input terminal 1: line, 2 ch (L R) */      \
     9, 0x24, 3, 2, 0x01, 0x01, 0, 1, 0,                    /* output terminal 2: USB streaming, from 1 */
+#endif
 #define D_AS(s)                                                                                      \
     9, 4, (s), 0, 0, 1, 2, 0, 0,                           /* audio streaming, alt 0: no bandwidth */    \
     9, 4, (s), 1, 1, 1, 2, 0, 0,                           /* alt 1: the stream */                      \
@@ -403,13 +426,24 @@ static __attribute__((noinline)) void mo_trs(uint32_t now)
     5, 0x25, 1, 1, 1,                                                                                \
     9, 5, 0x81, 2, 64, 0, 0, 0, 0,                                                                   \
     5, 0x25, 1, 1, 3,
-#if FELUCCA_UAC_MIDI_LAST                                  /* ((2.2) the collection: (a) + 1 audio streaming, then MIDI) */
+#if USB_SAMPLE_RX
+/* Hybrid: host playback arrives on EP4 OUT at the USB clock. No DAC clock
+ * recovery or feedback is needed for a recorded sample. */
+#define D_SAMPLE_RX(s)                                                                               \
+    9, 4, (s), 0, 0, 1, 2, 0, 0,                                                                     \
+    9, 4, (s), 1, 1, 1, 2, 0, 0,                                                                     \
+    7, 0x24, 1, 3, 1, 0x01, 0x00,                                                                   \
+    11, 0x24, 2, 1, 2, 2, 16, 1, 0x44, 0xAC, 0x00,                                                 \
+    9, 5, 0x04, 0x09, 196, 0, 1, 0, 0,                                                               \
+    7, 0x25, 1, 0x01, 0, 0, 0,
+#define D_AUDIO(a) D_AC(a) D_AS((a) + 1) D_SAMPLE_RX((a) + 2) D_MIDI((a) + 3)
+#elif FELUCCA_UAC_MIDI_LAST                                  /* ((2.2) the collection: (a) + 1 audio streaming, then MIDI) */
 #define D_AUDIO(a) D_AC(a) D_AS((a) + 1) D_MIDI((a) + 2)   /* audio + MIDI from interface a */
 #else
 #define D_AUDIO(a) D_AC(a) D_MIDI((a) + 1) D_AS((a) + 2)
 #endif
-#define AUD_NIF (2 + FELUCCA_UAC)
-#define AUD_LEN (92 + (63 + FMT_LEN) * FELUCCA_UAC)
+#define AUD_NIF (2 + FELUCCA_UAC + USB_SAMPLE_RX)
+#define AUD_LEN (92 + (63 + FMT_LEN) * FELUCCA_UAC + 74 * USB_SAMPLE_RX)
 #define D_CDC(c)                                                                                     \
     D_IAD((c), 2, 2, 2, 1),                                /* IAD: CDC ACM */                           \
     9, 4, (c), 0, 1, 2, 2, 1, 0,                           /* communication */                          \
@@ -427,7 +461,7 @@ static __attribute__((noinline)) void mo_trs(uint32_t now)
      ((cdc) ? 0x01 + 2 * FELUCCA_USB_LAYOUT : 0))
 #define D_DEV(bcdusb, cls, sub, proto, cdc)                                                          \
     18, 1, (bcdusb) & 0xFF, (bcdusb) >> 8, (cls), (sub), (proto), 64, 0x09, 0x12, FELUCCA_USB_PID & 0xFF, \
-    FELUCCA_USB_PID >> 8, BCD_LO(cdc), 0x03, 1, 2, 0, 1
+    FELUCCA_USB_PID >> 8, BCD_LO(cdc), (0x03 + USB_SAMPLE_RX), 1, 2, 0, 1
 
 /* without the console (FELUCCA_CDC=0, or usb_cdc_on = 0): class 0, no IAD, as a plain USB-MIDI / audio device */
 #define CFG_LEN_PLAIN (9 + AUD_LEN)
@@ -472,7 +506,48 @@ static uint8_t usb_cdc_on = FELUCCA_CDC_DEFAULT != 0;      /* the console is pre
 #define USB_CDC_ON 0
 #define AUD_IF 0u
 #endif
-#define UAC_AS_IF (AUD_IF + 2u - FELUCCA_UAC_MIDI_LAST)        /* ((2.2) MIDI last: the audio streaming one is 1) */
+#if USB_SAMPLE_RX
+/* Each profile exposes just its own USB audio terminals/streams, followed by the same USB-MIDI function. */
+#define D_PROFILE_AC(a) 9, 4, (a), 0, 0, 1, 1, 0, 0,
+#define D_PROFILE_RX(a) D_PROFILE_AC(a) 10, 0x24, 1, 0, 1, 31, 0, 2, (a) + 1, (a) + 2, \
+    D_AC_TO_FM1 D_SAMPLE_RX((a) + 1) D_MIDI((a) + 2)
+#define D_PROFILE_TX(a) D_PROFILE_AC(a) 10, 0x24, 1, 0, 1, 31, 0, 2, (a) + 1, (a) + 2, \
+    D_AC_FROM_FM1 D_AS((a) + 1) D_MIDI((a) + 2)
+#define D_PROFILE_OFF(a) D_PROFILE_AC(a) 9, 0x24, 1, 0, 1, 9, 0, 1, (a) + 1, D_MIDI((a) + 1)
+#if FELUCCA_CDC && FELUCCA_USB_LAYOUT == 1
+#define D_PROFILE_CDC(body, len, nif) D_CFG(17 + (len) + CDC_LEN, (nif) + 2), D_CDC(0) D_IAD(2, (nif), 1, 1, 0), body(2)
+#elif FELUCCA_CDC
+#define D_PROFILE_CDC(body, len, nif) D_CFG(17 + (len) + CDC_LEN, (nif) + 2), D_IAD(0, (nif), 1, 1, 0), body(0) D_CDC(nif)
+#endif
+#if FELUCCA_CDC
+#define PROFILE_CDC(tag, body, len, nif)                                                               \
+    static const uint8_t CFG_##tag##_CDC[] = {D_PROFILE_CDC(body, len, nif)};                           \
+    _Static_assert(sizeof CFG_##tag##_CDC == 17u + (len) + CDC_LEN, "USB audio profile with CDC");
+#else
+#define PROFILE_CDC(tag, body, len, nif)
+#endif
+#define PROFILE(tag, body, len, nif)                                                                  \
+    static const uint8_t CFG_##tag[] = {D_CFG(9 + (len), (nif)), body(0)};                               \
+    _Static_assert(sizeof CFG_##tag == 9u + (len), "USB audio profile length");                        \
+    PROFILE_CDC(tag, body, len, nif)
+PROFILE(RX, D_PROFILE_RX, 92 + 74, 3)
+PROFILE(TX, D_PROFILE_TX, 92 + 63 + FMT_LEN, 3)
+PROFILE(OFF, D_PROFILE_OFF, 92, 2)
+#undef PROFILE
+#undef PROFILE_CDC
+static volatile uint8_t usb_audio_mode;
+static uint32_t usb_reconnect_at;
+static uint8_t usb_audio_dev_desc[18];
+#define USB_AUDIO_HAS_TX (usb_audio_mode == USB_AUDIO_BOTH || usb_audio_mode == USB_AUDIO_TO_PC)
+#define USB_AUDIO_HAS_RX (usb_audio_mode == USB_AUDIO_BOTH || usb_audio_mode == USB_AUDIO_FROM_PC)
+static int usb_audio_can_receive(void) { return USB_AUDIO_HAS_RX; }
+#else
+#define USB_AUDIO_HAS_TX FELUCCA_UAC
+#endif
+#define UAC_AS_IF (AUD_IF + (USB_SAMPLE_RX ? 1u : 2u - FELUCCA_UAC_MIDI_LAST))
+#if USB_SAMPLE_RX
+#define SAMPLE_RX_IF (AUD_IF + 1u + USB_AUDIO_HAS_TX)
+#endif
 static const uint8_t STR0[4] = {4, 3, 0x09, 0x04};
 static const uint8_t STR1[] = {42, 3, 'H', 0, 0xFC, 0, 'g', 0, 'e', 0, 'l', 0, 't', 0, 'o', 0, 'n', 0, ' ', 0, 'I', 0,
                                'n', 0, 's', 0, 't', 0, 'r', 0, 'u', 0, 'm', 0, 'e', 0, 'n', 0, 't', 0, 's', 0};
@@ -480,7 +555,12 @@ static const uint8_t STR1[] = {42, 3, 'H', 0, 0xFC, 0, 'g', 0, 'e', 0, 'l', 0, '
 static const uint8_t STR2[] = {30, 3, 'F', 0, 'e', 0, 'l', 0, 'u', 0, 'c', 0, 'c', 0, 'a', 0, ' ', 0, 'U', 0, 'p', 0,
                                'd', 0, 'a', 0, 't', 0, 'e', 0};
 #else
+#if USB_SAMPLE_RX
+static const uint8_t STR2[] = {24, 3, 'F', 0, 'M', 0, '-', 0, '1', 0, ' ', 0,
+    'H', 0, 'y', 0, 'b', 0, 'r', 0, 'i', 0, 'd', 0};
+#else
 static const uint8_t STR2[] = {16, 3, 'F', 0, 'e', 0, 'l', 0, 'u', 0, 'c', 0, 'c', 0, 'a', 0};
+#endif
 #endif
 
 static int get_desc(uint32_t wvalue, const uint8_t **d, uint16_t *l)
@@ -488,9 +568,30 @@ static int get_desc(uint32_t wvalue, const uint8_t **d, uint16_t *l)
     switch (wvalue >> 8) {
     case 1:
         *d = USB_CDC_ON ? DEV_DESC : DEV_DESC_PLAIN;
+#if USB_SAMPLE_RX
+        if (usb_audio_mode != USB_AUDIO_BOTH) {
+            memcpy(usb_audio_dev_desc, *d, sizeof usb_audio_dev_desc);
+            usb_audio_dev_desc[13] += usb_audio_mode; /* bcdDevice identifies the layout to the host */
+            *d = usb_audio_dev_desc;
+        }
+#endif
         *l = 18;
         return 1;
     case 2:
+#if USB_SAMPLE_RX
+#if FELUCCA_CDC
+#define PROFILE_DESC(kind) (USB_CDC_ON ? CFG_##kind##_CDC : CFG_##kind)
+#else
+#define PROFILE_DESC(kind) CFG_##kind
+#endif
+        if (usb_audio_mode != USB_AUDIO_BOTH) {
+            *d = usb_audio_mode == USB_AUDIO_FROM_PC ? PROFILE_DESC(RX) :
+                 usb_audio_mode == USB_AUDIO_TO_PC ? PROFILE_DESC(TX) : PROFILE_DESC(OFF);
+            *l = (uint16_t)((*d)[2] | (*d)[3] << 8);
+            return 1;
+        }
+#undef PROFILE_DESC
+#endif
         *d = USB_CDC_ON ? CFG_DESC : CFG_DESC_PLAIN;
         *l = (uint16_t)(USB_CDC_ON ? sizeof CFG_DESC : sizeof CFG_DESC_PLAIN);
         return 1;
@@ -548,6 +649,7 @@ static uint32_t sie_rd(uint32_t r)
 }
 
 #if FELUCCA_UAC
+#include "usb_sample_rx.c"
 static void uac_ep4_reset(void)                         /* drop a queued packet; isochronous mode */
 {
     sie_wr(S_INDEX, 4);
@@ -626,12 +728,23 @@ static void ep1_config(void)
 no_cdc:;
 #endif
 #if FELUCCA_UAC
-    fm1_usb_ep4_txbuf(ep4tx);
-    sie_wr(S_INDEX, 4);
-    sie_wr(S_TXMAXP, 0xFF);
-    uac_ep4_reset();
-    fm1_usb_ep_enable(1u << 4);
+    if (USB_AUDIO_HAS_TX) {
+        fm1_usb_ep4_txbuf(ep4tx);
+        sie_wr(S_INDEX, 4);
+        sie_wr(S_TXMAXP, 0xFF);
+        uac_ep4_reset();
+        fm1_usb_ep_enable(1u << 4);
+    }
     uac_stream(0);
+#if USB_SAMPLE_RX
+    if (USB_AUDIO_HAS_RX) {
+        fm1_usb_ep4_rxbuf(ur_packet);
+        ur_reset();
+        fm1_usb_ep_enable(1u << 4);
+        sie_wr(S_INTRRX1E, USB_CDC_ON ? 0x1Au : 0x12u);
+    }
+    ur_stream(0);
+#endif
 #endif
 }
 
@@ -666,7 +779,7 @@ static void e0_send(const uint8_t *p, uint16_t len, uint16_t wlen)
     e0_chunk();
 }
 
-static void ep0_service(void)
+static __attribute__((noinline)) void ep0_service(void) /* rare control transfers stay out of the hot polling ISR */
 {
     static const uint8_t zero2[2];
     uint32_t csr, i;
@@ -679,6 +792,9 @@ static void ep0_service(void)
     sie_wr(S_INDEX, 0);
     csr = sie_rd(S_CSR0);
     if (csr & 0x04u) {                                  /* SentStall */
+#if USB_SAMPLE_RX
+        ur_e0_rx = 0;
+#endif
         sie_wr(S_CSR0, 0);
         usb.e0_tx = 0;
 #if FELUCCA_CDC
@@ -690,6 +806,9 @@ static void ep0_service(void)
         return;
     }
     if (csr & 0x10u) {                                  /* SetupEnd: the host abandoned the transfer */
+#if USB_SAMPLE_RX
+        ur_e0_rx = 0;
+#endif
         sie_wr(S_CSR0, 0x80);
         usb.e0_tx = 0;
 #if FELUCCA_CDC
@@ -707,6 +826,14 @@ static void ep0_service(void)
     if (!(csr & 0x01u))
         return;
     fm1_usb_rx_sync();
+#if USB_SAMPLE_RX
+    if (ur_e0_rx) {
+        ur_e0_rx = 0;
+        if (sie_rd(S_COUNT0) != 3u || ep0buf[0] != 0x44u || ep0buf[1] != 0xACu || ep0buf[2])
+            goto stall;
+        goto ack;
+    }
+#endif
 #if FELUCCA_CDC
     if (cdc.e0_rx) {                                    /* SET_LINE_CODING data stage */
         uint32_t n = sie_rd(S_COUNT0);
@@ -750,6 +877,10 @@ static void ep0_service(void)
         if (s[2] > 1u)
             goto stall;
         usb.config = s[2];
+#if USB_SAMPLE_RX
+        ur_stream(0);
+        ur_e0_rx = 0;
+#endif
 #ifndef FELUCCA_LOADER
         mo_r = mo_w;                                    /* ((2.2) MIDI OUT: nothing stale for a new host) */
 #endif
@@ -772,8 +903,15 @@ static void ep0_service(void)
         e0_send(zero2, 2, wlength);
         return;
     case 0x010B:                                        /* SET_INTERFACE: alt 0 (alt 1 for the audio stream) */
+#if USB_SAMPLE_RX
+        if (USB_AUDIO_HAS_RX && s[4] == SAMPLE_RX_IF && !s[5] && wvalue <= 1u && usb.config) {
+            ur_reset();
+            ur_stream(wvalue);
+            goto ack;
+        }
+#endif
 #if FELUCCA_UAC
-        if (s[4] == UAC_AS_IF && wvalue <= 1u && usb.config) {
+        if (USB_AUDIO_HAS_TX && s[4] == UAC_AS_IF && wvalue <= 1u && usb.config) {
             uac_ep4_reset();
             uac_stream(wvalue);
             goto ack;
@@ -783,8 +921,14 @@ static void ep0_service(void)
             goto ack;
         goto stall;
     case 0x810A:
+#if USB_SAMPLE_RX
+        if (USB_AUDIO_HAS_RX && s[4] == SAMPLE_RX_IF && !s[5]) {
+            e0_send(&ur_alt, 1, wlength);
+            return;
+        }
+#endif
 #if FELUCCA_UAC
-        if (s[4] == UAC_AS_IF) {
+        if (USB_AUDIO_HAS_TX && s[4] == UAC_AS_IF) {
             static uint8_t alt;
             alt = uac.alt;
             e0_send(&alt, 1, wlength);
@@ -795,8 +939,11 @@ static void ep0_service(void)
         return;
     case 0x0201: {                                      /* CLEAR_FEATURE(ENDPOINT_HALT): data toggle reset */
         uint32_t ep = s[4] & 0x0Fu, last = USB_CDC_ON ? 3u : 1u;
+#if USB_SAMPLE_RX
+        if (USB_AUDIO_HAS_RX && wvalue == 0 && s[4] == 0x04u) goto ack;
+#endif
 #if FELUCCA_UAC
-        if (wvalue == 0 && s[4] == 0x84u)
+        if (USB_AUDIO_HAS_TX && wvalue == 0 && s[4] == 0x84u)
             goto ack;                                   /* isochronous: no halt, no toggle */
 #endif
         if (wvalue != 0 || ep > last)
@@ -838,7 +985,15 @@ static void ep0_service(void)
 #endif
 #if FELUCCA_UAC
     case 0x2201:                                        /* SET_CUR, endpoint: sampling frequency */
-        if (s[4] != 0x84u || s[3] != 1u)
+#if USB_SAMPLE_RX
+        if (USB_AUDIO_HAS_RX && s[4] == 0x04u && !s[5] && wvalue == 0x0100u && wlength == 3u) {
+            ur_e0_rx = 1;
+            sie_wr(S_INDEX, 0);
+            sie_wr(S_CSR0, 0x40);
+            return;
+        }
+#endif
+        if (!USB_AUDIO_HAS_TX || s[4] != 0x84u || s[3] != 1u)
             goto stall;
         if (wlength) {
             uac.e0_rx = 1;
@@ -851,10 +1006,16 @@ static void ep0_service(void)
     case 0xA282:
     case 0xA283: {
         static const uint8_t RATE[3] = {UAC_RATE & 0xFF, (UAC_RATE >> 8) & 0xFF, UAC_RATE >> 16};
+#if USB_SAMPLE_RX
+        if (USB_AUDIO_HAS_RX && s[4] == 0x04u && !s[5] && wvalue == 0x0100u) {
+            e0_send(RATE, 3, wlength);
+            return;
+        }
+#endif
 #if FELUCCA_UAC_48K
         static const uint8_t RATE48[3] = {48000u & 0xFF, (48000u >> 8) & 0xFF, 48000u >> 16};
 #endif
-        if (s[4] != 0x84u || s[3] != 1u)
+        if (!USB_AUDIO_HAS_TX || s[4] != 0x84u || s[3] != 1u)
             goto stall;
 #if FELUCCA_UAC_48K
         if (s[1] == 0x83u || (s[1] == 0x81u && uac.r48)) {
@@ -1438,9 +1599,19 @@ static void uac_service(void)
 }
 #endif
 
+#if FELUCCA_USB_MIC && USB_SAMPLE_RX
+#include "usb_mic_host.c"
+#endif
+
 static void usb_poll(void)                              /* TIMER5 ISR, 2 kHz */
 {
     uint32_t iu, it, ir;
+#if FELUCCA_USB_MIC && USB_SAMPLE_RX
+    if (uh.on) {
+        usb_mic_poll();
+        return;
+    }
+#endif
     if (!usb.up)
         return;
     if (fm1_usb_sof_take()) {                           /* SOF pending: NOT a reliable "host is there" */
@@ -1481,6 +1652,10 @@ static void usb_poll(void)                              /* TIMER5 ISR, 2 kHz */
     if (iu & 0x02u)                                     /* resume */
         usb.suspended = 0;
     if (iu & 0x04u) {                                   /* bus reset */
+#if USB_SAMPLE_RX
+        ur_e0_rx = 0;
+        ur_stream(0);
+#endif
         usb.resets++;
         sie_wr(S_FADDR, 0);
         usb.config = 0;
@@ -1530,6 +1705,10 @@ static void usb_poll(void)                              /* TIMER5 ISR, 2 kHz */
 #if FELUCCA_UAC
     uac_service();
 #endif
+#if USB_SAMPLE_RX
+    if (usb.suspended) sample_record_usb(0);
+    else if (usb.config && ur_alt) ur_service();
+#endif
 }
 
 static void usb_start(void)                             /* boot, or main-loop retry while usb.up == 0 */
@@ -1554,8 +1733,18 @@ static void usb_start(void)                             /* boot, or main-loop re
 static void usb_retry(uint32_t now_ms)
 {
     static uint32_t t;
+#if FELUCCA_USB_MIC && USB_SAMPLE_RX
+    usb_mic_task(now_ms);
+    if (uh.on)
+        return;
+#endif
     if (usb.up || usb.detached || now_ms - t < 1000u)
         return;
+#if USB_SAMPLE_RX
+    if (usb_reconnect_at && (int32_t)(now_ms - usb_reconnect_at) < 0)
+        return;
+    usb_reconnect_at = 0;
+#endif
     t = now_ms;
     usb.retries++;
     usb_start();
@@ -1565,8 +1754,34 @@ static void usb_detach(void)
 {
     usb.detached = 1;
     usb.up = 0;
+#if FELUCCA_USB_MIC && USB_SAMPLE_RX
+    uh.run = 0;
+    RING_PUBLISH();
+#endif
     fm1_usb_off();
 }
+
+#if USB_SAMPLE_RX
+static void usb_audio_switch(uint32_t mode, uint32_t now_ms)
+{
+    if (mode == usb_audio_mode)
+        return;
+    if (usb.up) {
+        usb.up = 0;                                     /* stop the poll ISR before disconnecting the SIE */
+        RING_PUBLISH();
+        fm1_usb_off();
+        usb_reconnect_at = now_ms + 250u;
+    }
+    usb.config = 0;
+    ur_e0_rx = uac.e0_rx = 0;
+    ur_stream(0);
+    uac_stream(0);
+#if FELUCCA_CDC
+    cdc.dtr = cdc.rx_pend = 0;
+#endif
+    usb_audio_mode = (uint8_t)mode;
+}
+#endif
 
 #if FELUCCA_CDC
 /* Present the device with or without the serial console (main loop; at boot before usb_start, or later

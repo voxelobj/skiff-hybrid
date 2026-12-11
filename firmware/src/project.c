@@ -137,6 +137,9 @@ typedef struct {
     uint8_t scene[PROJ_SCENES];                /* (SKF2) the scenes (bank.c) */
     uint8_t dx_on;                             /* (Skiff phase 7) 1: dx is the project's DRUM-X kit; 0 none (the factory's) */
     dx_lane_t dx[DV_NLANE];                    /* (SKF3) the DRUM-X kit (drumx_voice.c dx_kit), one for every DRUM-X track */
+#if FELUCCA_SAMPLER
+    uint8_t lane_mute[NTRK];
+#endif
     uint32_t sum;
 } project_t;
 #if FELUCCA_LEGACY
@@ -1032,6 +1035,13 @@ static int proj_pack4(project_store_t *out, const project_t *q)
         if (!(n = sid_put(b + pos, q->t[t].p))) return 0;
         pos += n;
     }
+#if FELUCCA_SAMPLER
+    /* Optional bytes after the last track. Older SKF4 readers ignore this tail. */
+    if (pos + 2u + NTRK > PROJ_NAME_AT(&PROJ_SKF4)) return 0;
+    b[pos++] = 'H';
+    b[pos++] = 1;
+    memcpy(b + pos, q->lane_mute, NTRK);
+#endif
     {
         char nm[PROJ_NAME_LEN + 1u];
         memcpy(b + PROJ_NAME_AT(&PROJ_SKF4), nm, proj_name_get(nm, (const uint8_t *)q->name));
@@ -1089,6 +1099,10 @@ static int proj_unpack4(project_t *q, const uint8_t *b)
     }
 #if FELUCCA_LEGACY
     chain_defaults(&q->chain);
+#endif
+#if FELUCCA_SAMPLER
+    if (end - pos >= 2u + NTRK && b[pos] == 'H' && b[pos + 1u] == 1u)
+        memcpy(q->lane_mute, b + pos + 2u, NTRK);
 #endif
     {
         char nm[PROJ_NAME_LEN + 1u];
@@ -1364,6 +1378,9 @@ static void project_capture(project_t *p)
 #endif
         fm6_pack(fm6_patch[i], p->fm6[i]);
     }
+#if FELUCCA_SAMPLER
+    memcpy(p->lane_mute, drum_mute, sizeof p->lane_mute);
+#endif
 #if FELUCCA_LEGACY
     p->motion = motion;
 #endif
@@ -1583,6 +1600,9 @@ static int project_restore_runtime(const project_t *input)
         }
     }
     undo_depth--;
+#if FELUCCA_SAMPLER
+    memcpy(drum_mute, p->lane_mute, sizeof p->lane_mute);
+#endif
     sync_reload = 1;
     ui.force = 1;
     ui_message("LOADED");
@@ -1662,6 +1682,9 @@ static void persist_boot(void)                    /* before settings_init / pane
             if (p.sks.magic != SKS_MAGIC)              /* (a PER4: as SKS1, written at the next change) */
                 memset(&p.sks, 0, sizeof p.sks);
             persist_saved = p.sks;
+#if FELUCCA_SAMPLER
+            hy_song_settings_read(persist_saved.room);
+#endif
             settings_export(&persist_saved);
         }
     }
@@ -1683,6 +1706,10 @@ static int project_used(uint32_t slot)
 
 static void settings_poll(void)
 {
+#if FELUCCA_SAMPLER
+    if (sample_modal)
+        return;
+#endif
 #if FELUCCA_FLASH
     sks_t p;
 #if FELUCCA_SLICE
@@ -1693,6 +1720,9 @@ static void settings_poll(void)
         return;
     p = persist_saved;
     settings_export(&p);
+#if FELUCCA_SAMPLER
+    hy_song_settings_write(p.room);
+#endif
     if (!memcmp(&p, &persist_saved, sizeof p)) {
         persist_pending = 0;
         return;                                    /* unchanged: no erase cycle */
@@ -1781,6 +1811,9 @@ static uint32_t autosave_sig(void)
         h = as_mix(h, fm6_patch[i], sizeof fm6_patch[i]);
     }
     h = as_mix(h, dx_kit, sizeof dx_kit);             /* (phase 7) the DRUM-X kit */
+#if FELUCCA_SAMPLER
+    h = as_mix(h, drum_mute, sizeof drum_mute);
+#endif
     for (i = 0; i < G_COUNT; i++)                       /* ((Skiff U3) not the unit's CLOCK MIDI IN TUNE, ui.c) */
         if (i != G_SLOT && i != G_NAME && i != G_LOAD && i != G_SAVE && !unit_g_id(i))
             h = as_mix(h, &song.g[i], sizeof song.g[i]);
@@ -1936,6 +1969,10 @@ static void project_new(void)
 /* nothing going on that an erase (the audio stopped ~40 ms) would be heard in, or would race */
 static int autosave_quiet(void)
 {
+#if FELUCCA_SAMPLER
+    if (sample_modal)
+        return 0;
+#endif
     uint32_t k, i;
     if (transport_busy() || fm1_in.notes || fm1_in.buttons)
         return 0;

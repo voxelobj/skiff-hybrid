@@ -2,11 +2,11 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only
      Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
      The page follows X0X's browser page, web/emu/index.html of charlesvestal/fm1-x0x (GPL-3.0), a Felucca fork. -->
-<html lang="en">
+<html lang="ru">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Try Skiff</title>
+<title>FM1 · Hybrid Lab</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 rx=%223%22 fill=%22%23111%22/%3E%3Crect x=%223%22 y=%229%22 width=%223%22 height=%224%22 fill=%22%23ff5a36%22/%3E%3Crect x=%227%22 y=%226%22 width=%223%22 height=%227%22 fill=%22%2322c3b4%22/%3E%3Crect x=%2211%22 y=%223%22 width=%223%22 height=%2210%22 fill=%22%23ffbf00%22/%3E%3C/svg%3E">
 <meta name="description" content="Skiff, the six-track groovebox firmware for the M-VAVE FM-1, running in your browser: the same code the unit runs.">
 <style>
@@ -69,14 +69,75 @@ kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid var(--rul
 footer { margin-top: 12px; font-size: 12px; }
 footer nav a { margin: 0 6px; }
 footer small { font-size: 11px; opacity: .8; }
+/* Hybrid Lab: browser sampling into the firmware's existing USR banks. */
+html, body { background: #111315; color: #eee; }
+:root { --fg: #eee; --dim: #a0a5aa; --rule: #4b5156; color-scheme: dark; }
+main { max-width: 1080px; padding-top: 32px; }
+.lab-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin: 0 0 24px; }
+.lab-head h1 { font-size: 28px; letter-spacing: -.8px; margin: 0; font-weight: 650; }
+.lab-head h1 span { color: #81e1cf; font-weight: 400; }
+.lab-head p { color: #a0a5aa; margin: 4px 0 0; }
+.lab-badge { border: 1px solid #3c665e; border-radius: 20px; padding: 6px 12px; color: #81e1cf; white-space: nowrap; font-size: 12px; }
+.quick-test { display: block; margin: 0 0 20px; padding: 16px 20px; border: 1px solid #3c665e; border-radius: 12px; background: #1c2926; }
+.quick-test p { margin: 6px 0 0; color: #bbc9c5; }
+.quick-test a, .quick-test button { display: inline-block; padding: 8px 14px; border-radius: 7px; background: #81e1cf; color: #102923; border: 0; font: inherit; font-weight: 650; text-decoration: none; cursor: pointer; }
+.quick-test button:disabled { opacity: .5; cursor: default; }
+.quick-test [hidden], .quick-test[hidden] { display: none; }
+#demo-progress { color: #81e1cf; font-size: 15px; }
+body.demo-running .device .hit { pointer-events: none; }
+body.demo-running .device .hit { visibility: hidden; }
+.sampler { margin-top: 28px; padding: 24px; background: #1c2023; border: 1px solid #343a3e; border-radius: 16px; }
+.sampler h2 { margin: 0 0 4px; font-size: 20px; }
+.sampler p { color: #aab1b7; margin: 0 0 18px; }
+.sample-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 12px 0; }
+.sampler label { display: grid; gap: 5px; font-size: 12px; color: #b4bbc0; }
+.sampler select, .sampler input, .sampler button { font: inherit; border: 1px solid #4b535a; border-radius: 7px; padding: 9px 11px; background: #262c30; color: #eee; }
+.sampler input[type=number] { width: 100px; }
+.sampler button, .file-button { cursor: pointer; }
+.sampler button:disabled, .sampler input:disabled { opacity: .4; cursor: default; }
+.sampler .primary { background: #81e1cf; color: #102923; border-color: #81e1cf; font-weight: 650; }
+.sampler .record { color: #ff9f99; }
+.sampler input[type=file] { max-width: 260px; font-size: 11px; }
+#sample-wave { width: 100%; height: 100px; border-radius: 8px; margin: 10px 0; }
+#sample-status { margin: 16px 0 0; min-height: 2em; color: #81e1cf; }
+.sampler .sample-note { margin: 12px 0 0; font-size: 12px; }
+@media (max-width: 600px) { .lab-head { align-items: start; flex-direction: column; } .sampler { padding: 16px; } .lab-head h1 { font-size: 24px; } }
 </style>
 </head>
 <body>
 <main>
+<header class="lab-head"><div><h1>FM1 <span>/ Hybrid Lab</span></h1><p>Шесть дорожек SKIFF + твои семплы. Весь звук — в браузере.</p></div><span class="lab-badge">● Без подключения FM1</span></header>
+<section class="quick-test" id="quick-test" hidden>
+  <a href="?demo=1" id="demo-link">Проверить запись без FM1</a>
+  <p id="demo-description">Отдельная пробная сессия сама запишет и проиграет тестовый звук. Устройство подключать не нужно.</p>
+  <p id="demo-progress" role="status" aria-live="polite" hidden></p>
+  <button id="demo-replay" type="button" hidden>Ещё раз послушать семпл</button>
+  <a id="demo-retry" href="?demo=1" hidden>Начать проверку заново</a>
+</section>
+<section class="sampler" aria-labelledby="sampler-title">
+  <h2 id="sampler-title">Запись звука другой вкладки</h2>
+  <p>Выбери вкладку и включи передачу её звука. Когда появится сигнал на входе, открой USB SAMPLE на дорожке SAMPLE.</p>
+  <div class="sample-row">
+    <label>Аудиофайл<input id="sample-file" type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a"></label>
+    <label>Источник<select id="sample-source"><option value="file">Аудиофайл по кругу</option><option value="mic">Аудиовход / микрофон</option><option value="tab" selected>Звук вкладки / экрана</option></select></label>
+    <label>Аудиовход<select id="sample-device" disabled><option value="">Вход по умолчанию</option></select></label>
+    <button id="sample-record" class="primary" type="button">Выбрать вкладку со звуком</button>
+    <button id="sample-stop" type="button" disabled>Отключить источник</button>
+    <button id="sample-listen" type="button">Прослушать запись</button>
+    <button id="sample-open" type="button">Открыть USB SAMPLE</button>
+    <button id="sample-trim" type="button">Редактировать семпл</button>
+  </div>
+  <p id="input-status" role="status">Вход ещё не подключён.</p>
+  <meter id="input-meter" min="0" max="1" value="0" style="width:100%;height:18px" aria-label="Уровень входящего звука"></meter>
+  <p id="sample-status" role="status" aria-live="polite"></p>
+  <p class="sample-note">Останови PLAY и выбери SAMPLE-дорожку на HOME. USB SAMPLE открывается по HOME + OCT+. Внутри REC записывает звук, снаружи REC записывает ноты.</p>
+  <p class="sample-note">Чтобы открыть сохранённый дубль, останови PLAY, выбери SAMPLE-дорожку с банком USR и нажми «Редактировать семпл». На панели это HOME + OCT−.</p>
+  <p class="sample-note">На волне K3 двигает START, K4 — END. Белая клавиша выбирает и сразу играет свой срез. EDIT выбирает весь семпл, PLAY проигрывает текущую обрезку, SAVE сохраняет.</p>
+</section>
 <div class="device" id="device">
   <svg id="panel" viewBox="0 0 1000 624" aria-hidden="true"></svg>
   <canvas id="screen" width="240" height="240" role="img" aria-label="The screen"></canvas>
-  <div class="start" id="start"><button id="go" type="button">Switch on</button><p id="status" hidden></p></div>
+  <div class="start" id="start"><button id="go" type="button">Включить FM1</button><p id="status" hidden></p></div>
 </div>
 
 <p class="keys">
@@ -87,18 +148,24 @@ footer small { font-size: 11px; opacity: .8; }
   <span><kbd>←</kbd> <kbd>→</kbd> ALGORITHM</span>
   <span><kbd>Shift</kbd>-click holds a button</span>
 </p>
+<p id="storage-warning" role="alert" hidden>Браузер не сохраняет данные. Семплы и проекты доступны только до закрытия страницы.</p>
+
+
 
 <footer>
   <small class="version">@VERSION@@PREVIEW@</small><br>
   Skiff by illuminus5, built on Felucca by Leo Kuroshita, Hügelton Instruments · <a href="https://www.gnu.org/licenses/gpl-3.0.html">GPL-3.0</a> · browser build after charlesvestal's <a href="https://github.com/charlesvestal/fm1-x0x">X0X</a> · DotGothic16 font, <a href="fonts/OFL.txt">SIL OFL 1.1</a><br>
   Saves stay in this browser. Not here: USB (the editor, MIDI out, audio), the TRS MIDI jack.<br>
-  <nav><a href="../webapp/installer/">Install</a><a href="../webapp/editor/">Editor</a><a href="../learn/">Learn</a><a href="https://github.com/illuminus5/skiff">Source</a></nav>
+  <nav><a href="https://github.com/illuminus5/skiff">Исходники SKIFF</a></nav>
   <small>M-VAVE and FM-1 are trademarks of their respective owners. Skiff is not affiliated with or endorsed by them.</small>
 </footer>
 </main>
 
 <script src="../panel.js"></script>
 <script type="module">
+import { setupSampler } from './sampler-ui.js';
+import { runRecordingDemo, replayDemo } from './demo.js';
+const DEMO = new URLSearchParams(location.search).get('demo') === '1';
 // the panel's controls and its drawing: ../panel.js (window.PANEL, shared with the Learn page)
 const { B, EN, PLAY_GREEN, WHITE, ROW1, ROW2, KNOBS } = window.PANEL;
 const STORE = "skiff-emu-flash";
@@ -110,11 +177,45 @@ const svg = document.getElementById("panel"), device = document.getElementById("
 const SANS = "-apple-system, 'Helvetica Neue', Arial, sans-serif", DOT = "'DotGothic16', " + SANS;
 
 let node = null, btnMask = 0, keyMask = 0, latched = 0, masterValue = 700, lastLeds = [0, 0, 0, 0, 0], layout = null;
+let audioContext = null;
+setupSampler({ getContext: () => audioContext, getNode: () => node, previewCut: () => tapPanel(1 << B.PLAY),
+  ensureReady: async () => { if (!node) await switchOn(); if (!node) throw new Error('Не удалось включить эмулятор.'); return audioContext; } });
+if (DEMO) {
+  document.getElementById('quick-test').hidden = false;
+  const startDemo = document.getElementById('demo-link');
+  startDemo.textContent = 'Запустить проверку';
+  startDemo.href = '#device';
+  startDemo.addEventListener('click', (event) => { event.preventDefault(); document.getElementById('go').click(); });
+  document.getElementById('demo-description').textContent = 'Нажми «Запустить проверку». Всё произойдёт автоматически за несколько секунд. Микрофон и настоящий FM1 не используются; твои проекты остаются в обычной сессии.';
+  document.getElementById('go').textContent = 'Запустить проверку';
+  document.querySelector('.sampler').hidden = true;
+}
 const angle = Object.fromEntries(KNOBS.map((n) => [n, 0]));
 angle.MASTER = -135 + 270 * masterValue / 1023;
 const knobs = [], buttons = [], keys = [];
 const btnBy = new Map(), keyBy = new Map();                   // pointer / key code -> label bit or key
 const send = (m) => { if (node) node.port.postMessage(m); };
+async function tapPanel(mask) {
+  if (!node) return;
+  send({ type: "buttons", mask });
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 90));
+  } finally {
+    send({ type: "buttons", mask: btnMask });
+  }
+}
+async function sampleShortcut(event, octave) {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    if (!node) await switchOn();
+    await tapPanel((1 << B.HOME) | (1 << B[octave]));
+  } finally {
+    button.disabled = false;
+  }
+}
+document.getElementById("sample-open").addEventListener("click", (event) => sampleShortcut(event, "OCT+"));
+document.getElementById("sample-trim").addEventListener("click", (event) => sampleShortcut(event, "OCT-"));
 
 function build(name) {
   layout = name;
@@ -259,7 +360,8 @@ const KEYMAP = {};
 Object.assign(KEYMAP, { BracketLeft: { btn: B["OCT-"] }, BracketRight: { btn: B["OCT+"] } });
 const ARROWS = { ArrowUp: [EN.SELECT, 1], ArrowDown: [EN.SELECT, -1], ArrowRight: [EN.ALGORITHM, 1], ArrowLeft: [EN.ALGORITHM, -1] };
 addEventListener("keydown", (e) => {
-  if (!node || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.(".hit.knob")) return;
+  if (document.body.classList.contains('demo-running')) return;
+  if (!node || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.(".hit.knob, input, select, textarea")) return;
   if (ARROWS[e.code]) { const [r, n] = ARROWS[e.code]; turn(knobs.find((k) => k.role === r), n); e.preventDefault(); return; }
   const m = KEYMAP[e.code];
   if (!m) return;
@@ -327,6 +429,7 @@ function drawLights([litB, litK, dimB, dimK, dimLo = 0, brB = 0, brK = 0, midK =
 
 // ------------------------------------------------------------------ the flash, kept in this browser
 function loadFlash() {
+  if (DEMO) return {};
   try {
     const raw = JSON.parse(localStorage.getItem(STORE) || "{}"), out = {};
     for (const [off, b64] of Object.entries(raw)) out[off] = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -334,6 +437,7 @@ function loadFlash() {
   } catch { return {}; }
 }
 function saveFlash(sectors) {
+  if (DEMO) return true;
   try {
     const raw = {};
     for (const [off, u8] of Object.entries(sectors)) {
@@ -369,14 +473,17 @@ const status = document.getElementById("status");
 const say = (t) => { status.textContent = t; status.hidden = !t; };
 async function switchOn() {
   const go = document.getElementById("go");
+  if (go.disabled || node) return;
+  if (DEMO) document.getElementById('demo-link').hidden = true;
   go.disabled = true;
   go.textContent = "Starting…";
   try {
     const ac = new AudioContext({ sampleRate: 44100, latencyHint: "interactive" });
+    audioContext = ac;
     const [wasm] = await Promise.all([
       fetch("felucca.wasm").then((r) => { if (!r.ok) throw new Error(`felucca.wasm: ${r.status}`); return r.arrayBuffer(); }),
       ac.audioWorklet.addModule("worklet.js")]);
-    node = new AudioWorkletNode(ac, "felucca", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+    node = new AudioWorkletNode(ac, "felucca", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
     node.connect(ac.destination);
     let warned = false;
     await new Promise((res, rej) => {
@@ -385,10 +492,15 @@ async function switchOn() {
         if (m.type === "ready") res();
         else if (m.type === "error") rej(new Error(m.message));
         else if (m.type === "frame") {
+          if (m.inputPeak !== undefined) {
+            document.getElementById('input-meter').value = m.inputPeak;
+            document.getElementById('input-status').textContent = m.inputPeak > 0.001 ? 'Звук поступает во вход.' : 'На входе сейчас тишина. Перед записью проверь, что вкладка играет и передаёт звук.';
+          }
           if (m.fb) drawScreen(m.fb);
           if (m.leds) drawLights(lastLeds = m.leds, m.anim);
           if (m.sectors && !saveFlash(m.sectors) && !warned) {
             warned = true;
+            document.getElementById("storage-warning").hidden = false;
             console.warn("Skiff: this browser does not keep the saves; they last until the page closes.");
           }
         }
@@ -402,8 +514,22 @@ async function switchOn() {
     syncButtons();
     syncKeys();
     send({ type: "visible", on: !document.hidden });
-    midiOn();
+    // Hybrid Lab deliberately uses only the virtual panel; no hardware permissions.
+    if (DEMO) {
+      const progress = document.getElementById('demo-progress'); progress.hidden = false;
+      document.body.classList.add('demo-running');
+      try {
+        await runRecordingDemo({ node, context: ac, status: (message) => { progress.textContent = message; } });
+        progress.textContent = 'Проверка пройдена: прошивка записала, сохранила и проиграла семпл. На настоящем FM1 ничего не менялось. Теперь можешь играть пробный семпл на виртуальных клавишах.';
+        document.getElementById('demo-replay').hidden = false;
+      } catch (error) {
+        progress.textContent = 'Проверка не завершена: ' + error.message;
+        document.getElementById('demo-retry').hidden = false;
+      } finally { document.body.classList.remove('demo-running'); }
+    }
   } catch (err) {
+    await audioContext?.close();
+    audioContext = null;
     node = null;
     go.disabled = false;
     go.textContent = "Switch on";
@@ -411,6 +537,11 @@ async function switchOn() {
   }
 }
 document.getElementById("go").addEventListener("click", switchOn);
+document.getElementById('demo-replay').addEventListener('click', async (event) => {
+  event.currentTarget.disabled = true;
+  try { await replayDemo(node, audioContext); }
+  finally { document.getElementById('demo-replay').disabled = false; }
+});
 document.addEventListener("visibilitychange", () => send({ type: "visible", on: !document.hidden }));
 </script>
 </body>

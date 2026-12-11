@@ -55,6 +55,11 @@ typedef struct {
     uint8_t eng, preset, user, kit, fm6;
 } esnd_t;
 static esnd_t esnd[NTRK];
+#if FELUCCA_SAMPLER
+static volatile uint8_t hy_song_running, hy_song_ready;
+static uint32_t hy_song_deadline;
+static __attribute__((noinline)) void hy_song_apply(void);
+#endif
 static __attribute__((noinline)) void esnd_put(track_t *t, const esnd_t *s)
 {
     uint32_t k = trk_index(t), i;
@@ -216,4 +221,8 @@ static void launch_clock(uint32_t n)
         launch_pos -= p;
         launch_steps++;
     }
+#if FELUCCA_SAMPLER
+    if (hy_song_ready && launch_steps >= hy_song_deadline)
+        hy_song_apply();
+#endif
 }

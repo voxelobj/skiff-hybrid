@@ -150,8 +150,21 @@ static int settings_import(void *b, int n)
 {
     sks_t *s = (sks_t *)b;
     persist_t p;
-    if (n != (int)sizeof *s || s->magic != SKS_MAGIC)
-        return settings_import_per((persist_t *)b, n);
+    if (n != (int)sizeof *s || s->magic != SKS_MAGIC) {
+        int rc = settings_import_per((persist_t *)b, n);
+#if FELUCCA_SAMPLER
+        if (rc) {
+            usb_audio_pref = USB_AUDIO_BOTH;
+            sample_norm_pref = 1;
+        }
+#endif
+        return rc;
+    }
+#if FELUCCA_SAMPLER
+    /* Hybrid SONG owns room[0..23]. The USB mode uses its own tagged bytes. */
+    usb_audio_pref = s->room[24] == 'U' && s->room[25] < USB_AUDIO_MODES ? s->room[25] : USB_AUDIO_BOTH;
+    sample_norm_pref = s->room[26] != 'N' || s->room[27] != 0u;
+#endif
     p.magic = PERSIST_MAGIC; p.palette = s->palette; p.lowcut = s->lowcut; p.zoom = s->zoom; p.bold = s->bold;
     p.panel = s->panel;
     memcpy(p.favorites.factory, s->fav, sizeof s->fav);
@@ -177,4 +190,10 @@ static void settings_export(sks_t *s)
     s->panel = panel;
     s->bold = hold_to_stored(s->bold, settings_hold);
     sks_pack(s, (const uint8_t (*)[32])favorites.factory, favorites.user, favorites.filter);
+#if FELUCCA_SAMPLER
+    s->room[24] = 'U';
+    s->room[25] = usb_audio_pref;
+    s->room[26] = 'N';
+    s->room[27] = sample_norm_pref;
+#endif
 }

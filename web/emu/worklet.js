@@ -43,6 +43,8 @@ if (typeof registerProcessor === "function") {
       this.busy = 0;
       this.frames = 0;
       this.queue = [];                                // button / key changes, each held >= HOLD_MS of device time
+      this.peak = 0;
+      this.inputPeak = 0;
       this.nextOk = 0;
       this.port.onmessage = (e) => this.onMessage(e.data);
     }
@@ -67,6 +69,26 @@ if (typeof registerProcessor === "function") {
       }
       const ex = this.ex;
       if (!ex) return;
+      if (m.type === "inspect") {
+        this.port.postMessage({ type: "inspect-result", id: m.id, track: ex.web_selected_track(),
+          state: ex.web_record_state(), samples: ex.web_record_samples(), bank: ex.web_sample_count(0), peak: this.peak });
+        return;
+      }
+      if (m.type === "input") {
+        ex.web_input_on(m.on ? 1 : 0);
+        return;
+      }
+      if (m.type === "sample") {
+        let result = -1;
+        if (m.bytes instanceof Uint8Array && m.bytes.length <= 0x14000 &&
+            Number.isInteger(m.slot) && m.slot >= 0 && m.slot < 3 &&
+            Number.isInteger(m.track) && m.track >= 0 && m.track < 6) {
+          new Uint8Array(ex.memory.buffer, ex.web_obj_buf(), m.bytes.length).set(m.bytes);
+          result = ex.web_sample_install(m.slot, m.track, m.bytes.length);
+        }
+        this.port.postMessage({ type: "sample-result", id: m.id, result });
+        return;
+      }
       if (m.type === "buttons" || m.type === "keys") this.queue.push(m);
       else if (m.type === "enc") ex.web_enc(m.role, m.n | 0);
       else if (m.type === "master") ex.web_master(m.value | 0);
@@ -76,7 +98,8 @@ if (typeof registerProcessor === "function") {
 
     publish() {
       const ex = this.ex, mem = ex.memory.buffer;
-      const msg = { type: "frame" };
+      const msg = { type: "frame", inputPeak: this.inputPeak };
+      this.inputPeak *= 0.85;
       const leds = [ex.web_lit_buttons(), ex.web_lit_keys(), ex.web_dim_buttons(), ex.web_dim_keys(), ex.web_dim_level(),
                     ex.web_breath_buttons(), ex.web_breath_keys(), ex.web_mid_keys ? ex.web_mid_keys() : 0];
       const an = ex.web_anim_levels ? ex.web_anim_levels() : 0;   // the power-on sweep: each LED's level
@@ -103,7 +126,7 @@ if (typeof registerProcessor === "function") {
         this.sentWrites = writes;
         msg.sectors = storeSectors(new Uint8Array(mem, ex.web_nor(), ex.web_nor_size()));
       }
-      if (msg.leds || msg.fb || msg.sectors || msg.load !== undefined) this.port.postMessage(msg, transfer);
+      this.port.postMessage(msg, transfer);
     }
 
     // A click's down and up can arrive within one render quantum, but the FM-1's contacts never close for less than
@@ -124,11 +147,24 @@ if (typeof registerProcessor === "function") {
       if (!ex) return true;
       if (this.queue.length) this.input();
       const out = outputs[0], n = out[0].length;
+      const input = inputs[0];
+      if (input?.length) {
+        const pcm = new Int16Array(ex.memory.buffer, ex.web_input_buf(), n * 2);
+        const left = input[0], right = input[1] || left;
+        for (let i = 0; i < n; i++) {
+          pcm[2 * i] = Math.max(-32768, Math.min(32767, Math.round(left[i] * 32768)));
+          pcm[2 * i + 1] = Math.max(-32768, Math.min(32767, Math.round(right[i] * 32768)));
+          this.inputPeak = Math.max(this.inputPeak, Math.abs(left[i]), Math.abs(right[i]));
+        }
+        ex.web_input_feed(n);
+      }
       const t0 = clock();
       ex.web_render(n);
       this.busy += clock() - t0;
       this.frames += n;
       out[0].set(new Float32Array(ex.memory.buffer, ex.web_out_l(), n));
+      this.peak = 0;
+      for (const value of out[0]) this.peak = Math.max(this.peak, Math.abs(value));
       if (out[1]) out[1].set(new Float32Array(ex.memory.buffer, ex.web_out_r(), n));
       if (currentTime - this.lastFrame >= this.period) {
         this.lastFrame = currentTime;

@@ -13,6 +13,7 @@ typedef struct {
     int16_t pred;                /* ADPCM state at the loop start */
     uint8_t idx, lo, hi, looped;
 } smp_zone_t;
+_Static_assert(sizeof(smp_zone_t) == 28u, "FSMP zone wire size");
 typedef struct {
     const char *name;
     uint16_t z0, nz;
@@ -63,6 +64,19 @@ _Static_assert(SMP_USER_BASE + SMP_USER_FLASH_SLOTS * SMP_USER_SIZE <= FL_SLOT_H
 #endif
 #define SMP_USER_DATA 512u
 #define SMP_USER_MAGIC 0x504D5346u                  /* "FSMP" */
+#define SMP_TRIM_ZONE 2u                            /* ls/pred/idx are also the initial decoder position/state */
+#if FELUCCA_SAMPLER
+#define SMP_TRIM_META 0xA6u                         /* FSMP reserved byte: bit 0 is odd source length */
+#define SMP_PADS_META 0xB2u                         /* independent, byte-aligned takes with per-zone gains */
+#define SMP_TRIM_BITS 18u                          /* one bank has fewer than 2^18 samples */
+#define SMP_TRIM_MASK ((1u << SMP_TRIM_BITS) - 1u)
+#define SMP_NORM_TAG 0x80000000u                   /* gain in the upper bits of rsv2[1], below the tag */
+#define SMP_NORM_MAX (16u * 256u)
+static inline int32_t smp_normalize(int32_t pcm, uint32_t gain)
+{
+    return gain ? clamp((pcm * (int32_t)gain) >> 8, -32768, 32767) : pcm;
+}
+#endif
 #define SMP_NALL (SMP_NSETS + SMP_USER_SLOTS)
 typedef struct {
     uint32_t magic;
@@ -72,8 +86,28 @@ typedef struct {
     uint32_t data_len, crc, rsv2[2];
     smp_zone_t zone[16];
 } smp_user_hdr_t;                                   /* 32 + 16 x 28 = 480 B, data at +512 */
+#if FELUCCA_SAMPLER
+typedef struct {
+    smp_user_hdr_t fsmp;
+    uint16_t gain[16];                              /* the remaining bytes before the audio */
+} smp_pad_bank_t;
+_Static_assert(sizeof(smp_pad_bank_t) == SMP_USER_DATA, "pad bank metadata fits before the payload");
+static const uint8_t SMP_PAD_KEYS[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
+static uint8_t usr_pads[SMP_USER_SLOTS];
+static uint16_t usr_pad_gain_q8[SMP_USER_SLOTS][16];
+#endif
 static smp_zone_t usr_zone[SMP_USER_SLOTS][16];     /* RAM copy, off rebased onto SMP_DATA */
 static uint8_t usr_nz[SMP_USER_SLOTS];
+#if FELUCCA_SAMPLER
+static uint16_t usr_norm_q8[SMP_USER_SLOTS];
+static uint32_t smp_zone_gain(uint32_t zi)
+{
+    uint32_t bank = (zi >> 5) & 3u;
+    if (zi < 0x8000u || bank >= SMP_USER_SLOTS)
+        return 0;
+    return usr_pads[bank] ? usr_pad_gain_q8[bank][zi & 15u] : usr_norm_q8[bank];
+}
+#endif
 /* (Skiff, #21) each sound of a user slot (a zone) has its own LEVEL, and sends more to the REVERB and the DELAY than
  * its track does by its REV and DLY: usr_mix[slot][0 LEVEL, 1 REV, 2 DLY][zone], 0..127. LEVEL 127 plays the sound as
  * it was uploaded (square law, as DRUM's lanes: 64 a quarter), REV and DLY 0 leave the track's sends alone. Set on
@@ -90,6 +124,14 @@ static const char *const SMP_ALL_NAMES[SMP_NALL] = {SMP_SET_NAMES_INIT, "USR1", 
 #define SMP_USER_XIP(k) fm1_xip_ptr(SMP_USER_BASE + (k) * SMP_USER_SIZE)
 #endif
 static const uint8_t *smp_user_xip(uint32_t k) { return SMP_USER_XIP(k); }
+#if FELUCCA_SAMPLER
+static uint16_t smp_saved_normalize(const smp_user_hdr_t *h)
+{
+    uint32_t gain = (h->rsv2[1] & ~SMP_NORM_TAG) >> SMP_TRIM_BITS;
+    return (h->rsv & ~1u) == SMP_TRIM_META && h->zone[0].looped == SMP_TRIM_ZONE &&
+           (h->rsv2[1] & SMP_NORM_TAG) && gain <= SMP_NORM_MAX ? (uint16_t)gain : 0u;
+}
+#endif
 #if FELUCCA_SLICE
 static void slc_user_scan(uint32_t k, int valid);   /* eng_slice.c: SLICE's slice table of the slot */
 #else
@@ -127,6 +169,17 @@ static void smp_user_scan(uint32_t k)
         usr_mix[k][SMX_LVL][i] = 127;               /* ((#21) every sound as uploaded, then the stored: smx_load) */
         usr_mix[k][SMX_REV][i] = usr_mix[k][SMX_DLY][i] = 0;
     }
+#if FELUCCA_SAMPLER
+    usr_norm_q8[k] = nz ? smp_saved_normalize(h) : 0u;
+    usr_pads[k] = nz && h->rsv == SMP_PADS_META;
+    if (usr_pads[k]) {
+        const smp_pad_bank_t *pads = (const smp_pad_bank_t *)h;
+        for (i = 0; i < nz; i++) {
+            usr_zone[k][i].n = zt[i].le + 1u;       /* in flash n includes the untrimmed tail */
+            usr_pad_gain_q8[k][i] = pads->gain[i] <= SMP_NORM_MAX ? pads->gain[i] : 0;
+        }
+    }
+#endif
     if (!nz)
         return;
     usr_nz[k] = (uint8_t)nz;
@@ -176,9 +229,9 @@ static inline const smp_zone_t *smp_zone(uint32_t zi)
 
 /* zone z's IMA ADPCM code at *pos decoded: ps[0] the predictor (the sample), ps[1] the step index; *pos on by one.
  * ((2.0, #35) SAMPLE's and DRUM's user kits') */
-static inline void adpcm_next(const smp_zone_t *z, uint32_t *pos, int32_t *ps)
+static inline void adpcm_data_next(const uint8_t *data, uint32_t *pos, int32_t *ps)
 {
-    uint32_t b = SMP_DATA[z->off + (*pos >> 1)];
+    uint32_t b = data[*pos >> 1];
     uint32_t code = (*pos & 1u) ? (b >> 4) : (b & 15u);
     int32_t step = IMA_STEP[(uint32_t)ps[1] <= 88u ? ps[1] : 88], vd = step >> 3;
     if (code & 4u)
@@ -190,6 +243,11 @@ static inline void adpcm_next(const smp_zone_t *z, uint32_t *pos, int32_t *ps)
     ps[0] = clamp(ps[0] + ((code & 8u) ? -vd : vd), -32768, 32767);
     ps[1] = clamp(ps[1] + IMA_IDX[code & 7u], 0, 88);
     (*pos)++;
+}
+
+static inline void adpcm_next(const smp_zone_t *z, uint32_t *pos, int32_t *ps)
+{
+    adpcm_data_next(SMP_DATA + z->off, pos, ps);
 }
 /* voice: ph[0] position (samples), ph[1] fraction Q16, s[0] predictor, s[1] step
  * index, s[2] previous sample, s[3] current sample, s[4] zone, s[5] ((2.0.3) the declick: sample_note_on), s[6] its
@@ -205,7 +263,11 @@ static __attribute__((noinline)) int32_t sample_next(const smp_zone_t *z, voice_
         v->s[1] = z->idx;
     }
     v->ph[0] = pos;
+#if FELUCCA_SAMPLER
+    return smp_normalize(v->s[0], smp_zone_gain((uint32_t)v->s[4]));
+#else
     return v->s[0];
+#endif
 }
 
 static void sample_note_on(track_t *t, voice_t *v)
@@ -238,6 +300,16 @@ static void sample_note_on(track_t *t, voice_t *v)
     v->s[0] = 0;
     v->s[1] = 0;
     v->s[2] = v->s[3] = 0;
+#if FELUCCA_SAMPLER
+    if (zi != 0xFFFFu) {
+        const smp_zone_t *z = smp_zone((uint32_t)v->s[4]);
+        if (z->looped == SMP_TRIM_ZONE) {
+            v->ph[0] = z->ls;
+            v->s[0] = z->pred;
+            v->s[1] = z->idx;
+        }
+    }
+#endif
     v->s[6] = zi == 0xFFFFu;     /* 1 = sample ended (one-shot); a kit key with no sound stays silent */
     v->s[7] = 0;                 /* lo-pass state */
     if (smp_set_missing(si))
@@ -275,6 +347,10 @@ static void sample_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
         v->active = 0;
         return;
     }
+#if FELUCCA_SAMPLER
+    if (z->looped == SMP_TRIM_ZONE)
+        stepq = ((r >> 8) * z->rate) >> 8;
+#endif
     if (v->ph[0] == 0 && v->ph[1] == 0 && v->s[3] == 0)
         v->s[3] = sample_next(z, v, p[P_E3]);         /* prime the interpolator */
     for (i = 0; i < n; i++) {
@@ -309,6 +385,17 @@ static void sample_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, cons
         sample_declick(v, out, n, m);
 }
 
+#if FELUCCA_SAMPLER
+static int32_t sample_keys(const track_t *t, uint32_t k)
+{
+    uint32_t slot = (uint32_t)t->p[P_E0] - SMP_NSETS;
+    if (slot < SMP_USER_SLOTS && (usr_pads[slot] ||
+        (usr_nz[slot] == 16u && usr_zone[slot][0].looped == SMP_TRIM_ZONE)))
+        return (int32_t)(53u + k);                  /* fixed pads even if the track is transposed or quantised */
+    return -1;
+}
+#endif
+
 static const engine_t ENG_SAMPLE = {
     .name = "SAMPLE",
     .page_title = {"SET", "TONE"},
@@ -325,6 +412,9 @@ static const engine_t ENG_SAMPLE = {
     .presets = SMP_PRESET_TABLE,
     .npresets = SMP_NPRESETS,
     .note_on = sample_note_on,
+#if FELUCCA_SAMPLER
+    .keys = sample_keys,
+#endif
     .render = sample_render,
     .knob = {P_E0, P_E4, P_ATK, P_REL},
     .sampled = 1,

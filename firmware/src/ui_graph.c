@@ -691,6 +691,7 @@ static void graph_grid(const track_t *t, uint16_t c)
 {
     uint32_t l, i, len = (uint32_t)t->p[P_SLEN], base = ui.bank * 16u;
     uint64_t locks = motion_lock_steps(trk_index(t));
+    int sample = sample_grid_track(t);
     int32_t y0 = 6;
     for (i = 0; i < 16u && base + i < len; i++)     /* a parameter lock: a mark over the step */
         if ((locks >> (base + i)) & 1u)
@@ -704,26 +705,30 @@ static void graph_grid(const track_t *t, uint16_t c)
             cv_rrect(6, y, 228, 14, 3, T_RAISE, T_SURF);   /* (6 .. 234, as a list row; the hits 40 .. 230) */
         }
         GFX_HOOK_ALIGN(0, y + 2, 0, y + 12, AL_V, "drum lane label on its hits' line");
-        cv_text_on(10, y - 1, &AF_S, drum_lane_abbr(t, l), (drum_mute[trk_index(t)] >> l) & 1u ? T_DIM :   /* ((1.3) muted:
-                                                                                                    * dim) */
-                   sel ? T_ACCENT : T_MID, row);   /* ink rows 2 .. 11, as the hits */
+        char pad[] = "P1";
+        pad[1] += (char)l;
+        cv_text_on(10, y - 1, &AF_S, sample ? pad : drum_lane_abbr(t, l),
+                   !sample && ((drum_mute[trk_index(t)] >> l) & 1u) ? T_DIM : sel ? T_ACCENT : T_MID, row);
         for (i = 0; i < 16u && base + i < len; i++) {
             const step_t *st = &t->step[base + i];
             uint32_t b = 1u << l;
             int32_t x = 40 + (int32_t)i * 12, hx = clamp(x + st->nudge * 12 / 64, 40, 220);   /* ((Skiff) its NUDGE) */
-            if ((step_lanes(st) & b) && step_ratchet(st) > 1u)
-                pr_split(hx, y + 2, 10, 10, (step_accents(st) & b) ? T_ACCENT : c, step_ratchet(st));
-            else if ((step_lanes(st) & b) && ux.crypt)   /* (Skiff) CRYPT: a hit a # */
-                cr_ch(hx + 2, y + 11, &AF_S, '#', (step_accents(st) & b) ? T_ACCENT : c);
-            else if ((step_lanes(st) & b) && ux.quark) {   /* (Skiff Q4) QUARK: a hit a bunch of particles */
-                qk_disc(hx + 5, y + 7, 4, (step_accents(st) & b) ? T_ACCENT : c);
-                cv_rect(hx + 3, y + 5, 1, 1, ux_mix((step_accents(st) & b) ? T_ACCENT : c, T_TEXT, 60));
-            } else if ((step_lanes(st) & b) && ux.neon)  /* (Skiff N5) NEON: a hit a lit tube */
-                ne_tube(hx, y + 2, 10, 10, (step_accents(st) & b) ? T_ACCENT : c, row);
-            else if (step_lanes(st) & b)
-                cv_rrect(hx, y + 2, 10, 10, 2, (step_accents(st) & b) ? T_ACCENT : c, row);
-            else
+            if (!(grid_lanes(t, st) & b)) {
                 cv_rect(x + 4, y + 6, 2, 2, i % 4u == 0u || sel ? T_MID : T_DIM);
+                continue;
+            }
+            uint16_t ink = (grid_accents(t, st) & b) ? T_ACCENT : c;
+            if (step_ratchet(st) > 1u)
+                pr_split(hx, y + 2, 10, 10, ink, step_ratchet(st));
+            else if (ux.crypt)
+                cr_ch(hx + 2, y + 11, &AF_S, '#', ink);
+            else if (ux.quark) {
+                qk_disc(hx + 5, y + 7, 4, ink);
+                cv_rect(hx + 3, y + 5, 1, 1, ux_mix(ink, T_TEXT, 60));
+            } else if (ux.neon)
+                ne_tube(hx, y + 2, 10, 10, ink, row);
+            else
+                cv_rrect(hx, y + 2, 10, 10, 2, ink, row);
         }
         if (sel) {                                     /* the cursor ((2.0) the range): a 1 px frame ((Skiff N5) NEON: in
                                                        * the accent) */
@@ -1604,7 +1609,7 @@ static void page_title(char *ti)
             if (page_order(i) <= page_order(ui.page))
                 k++;
         }
-    str_cpy(ti, pt ? pt : grid_on() ? "GRID" : pg->title, 12);
+    str_cpy(ti, pt ? pt : grid_on() && pg->graph == GR_ROLL ? "GRID" : pg->title, 12);
     if (n > 1) {
         str_cpy(ti + str_len(ti), " ", 4);
         fmt_kn(ti + str_len(ti), (int32_t)k, (int32_t)n);
@@ -1766,9 +1771,9 @@ static uint32_t graph_signature(void)
             h = (h ^ t->held[i]) * 16777619u;
         h ^= (t->nheld + 1u) * 104729u;
     }
-    if (pg->graph == GR_BANK)                        /* (Skiff phase 5) the pool, the one picked (and the lists: below) */
+    if (FELUCCA_LEGACY_ARRANGER && pg->graph == GR_BANK)                        /* (Skiff phase 5) the pool, the one picked (and the lists: below) */
         h = (h ^ (bank_gen() * 2654435761u + ui.bslot * 40503u + ui.bact * 7919u)) * 16777619u;   /* ((2.0) ACTION) */
-    if (pg->graph == GR_SONG || pg->graph == GR_BANK) {   /* (Skiff phase 5) the lists, where each track is, what is
+    if (FELUCCA_LEGACY_ARRANGER && (pg->graph == GR_SONG || pg->graph == GR_BANK)) {   /* (Skiff phase 5) the lists, where each track is, what is
                                                       * staged, the entry picked */
         const uint8_t *lb = &lists.ent[0][0][0];
         for (i = 0; i < sizeof lists.ent; i++)
@@ -1794,7 +1799,7 @@ static uint32_t graph_signature(void)
             uint64_t lk = motion_lock_steps(trk_index(t));
             h = (h ^ (uint32_t)lk ^ (uint32_t)(lk >> 32) * 2654435761u) * 16777619u;
         }
-        if (step_page(pg->graph) && !drum_track(t)) {   /* the roll: its view, the keys held */
+        if (pg->graph == GR_ROLL && !drum_track(t)) {    /* the roll: its view, the keys held */
             pr_follow(t);
             h = (h ^ (proll.lo + 1u)) * 16777619u;
             h = (h ^ pr_held()) * 16777619u;
@@ -2813,9 +2818,10 @@ static void draw_graph(void)
             else
                 graph_tiles(t, c);
             break;
+        case GR_SAMPLE_GRID:
         case GR_ROLL:                                /* (Skiff 2.0) NOTES: the roll (a drum track: the grid) */
             cv_oy = pad;
-            if (drum_track(t))
+            if (grid_page(t, pg->graph))
                 graph_grid(t, c);
             else
                 graph_roll(t, c);
@@ -2856,20 +2862,24 @@ static void draw_graph(void)
             cv_oy = pad;
             graph_user();
             break;
-        case GR_BANK:                                /* (Skiff phase 5) the pool view, from the panel's top (the mockup's) */
+#if FELUCCA_LEGACY_ARRANGER
+        case GR_BANK:                                /* the pool view, from the panel's top */
             cv_oy = 0;
             graph_bank();
             break;
+#endif
         case GR_DXSND:                               /* (Skiff phase 7, 8; FM6 LAB) a sheet, from the panel's top */
         case GR_FMOP:
         case GR_FMALL:
             cv_oy = 0;
             sheet_of(pg->graph)->draw(t, c);
             break;
-        case GR_SONG:                                /* (Skiff phase 5) the rows from the panel's top (the mockup's) */
+#if FELUCCA_LEGACY_ARRANGER
+        case GR_SONG:                                /* the rows from the panel's top */
             cv_oy = 0;
             graph_song();
             break;
+#endif
         case GR_EVENTS:
             cv_oy = pad;
             graph_events();

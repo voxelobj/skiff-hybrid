@@ -694,7 +694,7 @@ static int layer_play(void)
         ui_message("RESTART: CLOCK EXTERNAL");
         return 1;
     }
-    if (lists.song)
+    if (FELUCCA_LEGACY_ARRANGER && lists.song)
         song_top();
     else if (song.playing)
         transport_req = 3;
@@ -1426,8 +1426,8 @@ static void shift_map(smap_t *m)
     const sheet_t *sh = sheet_of(g);
     const char *pj = ui.home || g == GR_BROWSE ? SND : sel ? "STEP" : g == GR_STEPS ? "DIR" : g == GR_DELAY || g == GR_FXDLY ? "MODE" :
                      g == GR_INS ? "MIX" :            /* ((2.5) INSERT 2's page before) */
-                     g == GR_USER || g == GR_SLOTS ? "SLOT" : g == GR_BANK ? "PATTERN" : g == GR_EVENTS ? "ROW" :
-                     g == GR_SONG ? "ENTRY" : sh ? sh->pj : g == GR_SLICES ? "SLICE" : SND;
+                     g == GR_USER || g == GR_SLOTS ? "SLOT" : (FELUCCA_LEGACY_ARRANGER && g == GR_BANK) ? "PATTERN" : g == GR_EVENTS ? "ROW" :
+                     (FELUCCA_LEGACY_ARRANGER && g == GR_SONG) ? "ENTRY" : sh ? sh->pj : g == GR_SLICES ? "SLICE" : SND;
     static const smap_t ALL[9] = {{"BUTTONS", "PAGES", 0}, {"HOLD ONE", "ITS LAYER", 0}, {"HOLD SAVE", "UNDO", 0},
                                   {"+ SAVE", "TAKE", 2}, {"+ REC", "REC SET", 2}, {"+ BUTTON", "LOCK", 2},
                                   {"+ PRESETS", "RANGE", 2}, {"+ OCT-", "COPY", 2}, {"+ OCT+", "PASTE", 2}};   /* ((2.0)
@@ -1456,7 +1456,7 @@ static void shift_map(smap_t *m)
         m[6 + i] = ALL[i < 3u && sel ? 6u + i : i];
     if (sel)                                         /* ((2.0) there SHIFT + EDIT deletes, ui_input.c sel_delete) */
         m[11] = (smap_t){"+ EDIT", "DELETE", 2};
-    if (g == GR_SONG) {                              /* ((2.5) SONG: + PLAY the song from the entry, + EDIT empties it) */
+    if (FELUCCA_LEGACY_ARRANGER && g == GR_SONG) {                              /* ((2.5) SONG: + PLAY the song from the entry, + EDIT empties it) */
         m[6] = (smap_t){"+ PLAY", "FROM HERE", 2};
         m[11] = (smap_t){"+ EDIT", "CLEAR", 2};
     }

@@ -21,6 +21,8 @@
 #include <stdint.h>
 
 #define FELUCCA_WEB 1
+#define FELUCCA_SAMPLER 1
+#define FELUCCA_USB_MIC 1
 #ifndef FELUCCA_CDC
 #define FELUCCA_CDC 0                    /* (Skiff 2.0) as a release (build.py --release): no console, no USB SERIAL row */
 #endif
@@ -59,6 +61,7 @@ static uint8_t smk_ut_w, smk_ut_r;
 #ifndef FM1_NENC
 #define FM1_NENC 7u
 #endif
+static void fm1_wdt_feed(void) {}
 #define main hostsim_main
 #include "../../tests/hostsim.c"
 #undef main
@@ -141,7 +144,6 @@ static int32_t fm1_enc_take(uint32_t e)
 }
 static void fm1_input_init(void) {}
 static void fm1_input_tick(void) {}
-static void fm1_wdt_feed(void) {}
 static void fm1_irq_off(void) {}
 static void fm1_irq_on(void) {}
 
@@ -150,9 +152,12 @@ static void fm1_irq_on(void) {}
 #define WEB_LCD_HOOK(npx) ((void)0)      /* ((Skiff Studio) the cast's copy: a piece's pixels, as the unit's LCD sends them */
 #endif
 static uint16_t web_fb[240 * 240];       /* RGB565 as the panel gets it (high byte first) */
+static uint32_t web_full_clears;
 static uint32_t web_draws;
 static void lcd_fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint16_t c)
 {
+    if (!x && !y && w == 240u && h == 240u)
+        web_full_clears++;
     uint32_t i, j;
     uint16_t sw = (uint16_t)((c >> 8) | (c << 8));
     CAST(cast_px(x | y << 8 | w << 16 | h << 24, c, 0, 0u));   /* ((Skiff Studio) as the unit's lcd.c) */
@@ -193,16 +198,38 @@ static int smk_trim_load(const uint8_t *rec) { (void)rec; return 0; }
 #include "../../firmware/src/gfx.c"
 #include "../../firmware/src/panel.c"
 #include "../../firmware/src/ui.c"
+#include "../../firmware/src/usb_audio_mode.h"
+static uint8_t web_usb_audio_mode, web_usb_source, web_usb_mic;
+static int usb_audio_can_receive(void)
+{
+    return !web_usb_mic && (web_usb_audio_mode == USB_AUDIO_BOTH || web_usb_audio_mode == USB_AUDIO_FROM_PC);
+}
+static uint32_t usb_mic_status(void) { return web_usb_mic ? USB_MIC_EMULATOR : USB_MIC_OFF; }
+static void usb_mic_select(uint32_t on)
+{
+    web_usb_mic = on != 0u;
+    sample_record_usb(web_usb_source && usb_audio_can_receive());
+}
+static void usb_audio_switch(uint32_t mode, uint32_t now_ms)
+{
+    (void)now_ms;
+    if (web_usb_audio_mode == mode)
+        return;
+    web_usb_audio_mode = (uint8_t)mode;
+    sample_record_usb(web_usb_source && usb_audio_can_receive());
+}
 #include "../../firmware/src/menu_items.c"
 #include "../../firmware/src/icons.c"
 #include "../../firmware/src/ui_graph.c"
 #include "../../firmware/src/ui_draw.c"
+#include "../../firmware/src/ui_sample_record.c"
 #include "../../firmware/src/ui_menu.c"
 #include "../../firmware/src/ui_input.c"
 #include "../../firmware/src/ui_layer.c"
 
 /* ------------------------------------------------------------ the flash --- */
 static uint32_t web_flash_writes;
+static int32_t web_flash_fail_after = -1;  /* deterministic storage-failure injection, browser tests only */
 static uint8_t flash_ok;
 static int st_read(uint32_t off, void *dst, uint32_t n)
 {
@@ -213,6 +240,8 @@ static int st_read(uint32_t off, void *dst, uint32_t n)
 }
 static int st_erase(uint32_t off)
 {
+    if (web_flash_fail_after == 0) return -8;
+    if (web_flash_fail_after > 0) web_flash_fail_after--;
     if (off >= sizeof nor || 4096u > sizeof nor - off)
         return -8;
     memset(nor + (off & ~4095u), 0xFF, 4096);
@@ -221,6 +250,8 @@ static int st_erase(uint32_t off)
 }
 static int st_prog(uint32_t off, const void *src, uint32_t n)       /* NOR: a write only clears bits */
 {
+    if (web_flash_fail_after == 0) return -8;
+    if (web_flash_fail_after > 0) web_flash_fail_after--;
     const uint8_t *s = src;
     uint32_t i;
     if (off >= sizeof nor || n > sizeof nor - off)
@@ -239,6 +270,8 @@ static void fl_plain_window_init(void) {}
 #include "../../firmware/src/upreset.c"
 #include "../../firmware/src/project.c"
 #include "../../firmware/src/bank.c"           /* (Skiff: the patterns; phase 5: a project names them) */
+#include "../../firmware/src/hybrid_song.c"
+#include "../../firmware/src/sample_record_store.c"
 
 /* ------------------------------------------------- main.c and its HAL --- */
 #if FELUCCA_CPU2
@@ -362,7 +395,7 @@ static void web_power_on(void)
     persist_boot();
     bank_boot();                          /* main.c: the patterns (bank.c; phase 5: every project's steps) */
     settings_init();
-    usb_serial_apply();
+    usb_settings_apply();
     lcd_init();
     draw_splash();                        /* main.c: the splash (ui_draw.c) */
     memset(&felucca_dbg, 0, sizeof felucca_dbg);
@@ -486,6 +519,75 @@ EXPORT void web_boot(void)
  * it. The current music (id 0) is the autosave: the cast's restart stores it first. 0 = written */
 static uint8_t web_obj[96u * 1024u];
 EXPORT uint8_t *web_obj_buf(void) { return web_obj; }
+/* Hybrid Lab: a complete FSMP image staged in web_obj. Validate before touching
+ * the simulated NOR. This API is browser-only; it never writes a physical FM-1. */
+EXPORT int32_t web_sample_install(uint32_t slot, uint32_t track, uint32_t n)
+{
+    const smp_user_hdr_t *h = (const smp_user_hdr_t *)web_obj;
+    uint32_t i;
+    if (sample_modal) return -3;
+    if (slot >= SMP_USER_SLOTS || track >= NTRK || n < SMP_USER_DATA || n > SMP_USER_SIZE)
+        return -1;
+    if (song.playing)
+        return -2;
+    if (h->magic != SMP_USER_MAGIC || h->version != 1 || h->nz != 1u ||
+        h->data_len != n - SMP_USER_DATA || !h->data_len ||
+        st_crc32(web_obj + SMP_USER_DATA, h->data_len) != h->crc)
+        return -1;
+    const smp_zone_t *z = &h->zone[0];
+    if (!z->n || z->n > 2u * (SMP_USER_SIZE - SMP_USER_DATA) ||
+        z->off > h->data_len || (z->n + 1u) / 2u > h->data_len - z->off ||
+        z->idx > 88u || !z->rate || z->rate > 4u << 16 || z->ls > z->le ||
+        z->le >= z->n || z->lo > z->hi || z->hi > 127u || z->looped)
+        return -1;
+    /* No live voice may keep a predictor into a slot while it is replaced. */
+    for (i = 0; i < NTRK; i++) {
+        trk_all_off(&trk[i]);
+        memset(trk[i].v, 0, sizeof trk[i].v);
+    }
+    uint8_t *dst = nor + SMP_USER_BASE + slot * SMP_USER_SIZE;
+    memset(dst, 0xFF, SMP_USER_SIZE);
+    memcpy(dst, web_obj, n);
+    smp_user_scan(slot);
+    web_flash_writes++;
+    set_engine_of(&trk[track], ENGI_SAMPLE);
+    trk[track].p[P_E0] = (int16_t)(SMP_NSETS + slot);
+    trk[track].p[P_E3] = 0;  /* one-shot; the existing SAMPLE page can enable looping */
+    track_select(track);
+    sync_reload = ui.force = 1;
+    autosave_soon();
+    return usr_nz[slot] == 1u ? 0 : -1;
+}
+
+EXPORT uint32_t web_sample_count(uint32_t slot)
+{ return slot < SMP_USER_SLOTS ? usr_nz[slot] : 0; }
+EXPORT uint32_t web_selected_track(void) { return song.sel; }
+/* Simulated USB input. The panel and all capture/save logic are the firmware's. */
+static int16_t web_input_pcm[2u * 1024u];
+EXPORT int16_t *web_input_buf(void) { return web_input_pcm; }
+EXPORT uint32_t web_test_usb_audio_mode(void) { return web_usb_audio_mode; }
+EXPORT void web_input_on(uint32_t on)
+{
+    web_usb_source = on != 0;
+    sample_record_usb(web_usb_source && usb_audio_can_receive());
+}
+EXPORT void web_input_feed(uint32_t frames)
+{ if (frames <= 1024u && srec.usb_on) sample_record_pcm(web_input_pcm, frames); }
+EXPORT uint32_t web_record_state(void) { return srec.state; }
+EXPORT uint32_t web_record_samples(void) { return srec.n; }
+EXPORT void web_record_fault(void) { sample_record_bad_packet(); }
+EXPORT uint32_t web_test_rec_mask(void) { return song.rec; }
+EXPORT uint32_t web_test_step_note(uint32_t step)
+{
+    const step_t *s = &trk[song.sel].step[step % NSTEP];
+    return s->n ? s->note[0] : 255u;
+}
+EXPORT uint32_t web_test_step_hits(uint32_t step)
+{
+    const step_t *s = &trk[song.sel].step[step % NSTEP];
+    return s->hit | (uint32_t)s->acc << 8;
+}
+EXPORT void web_test_flash_fail(int32_t after) { web_flash_fail_after = after; }
 EXPORT int32_t web_restore_object(uint32_t id, uint32_t n)
 {
     if (n > sizeof web_obj)
@@ -644,8 +746,98 @@ EXPORT void web_test_heavy(void)
 
 EXPORT uint32_t web_test_user_preset(uint32_t i) { return (uint32_t)up_used(i); }
 
+EXPORT const char *web_test_page_title(void) { return ui.home ? "HOME" : cur_page()->title; }
+EXPORT uint32_t web_test_legacy_arrangement(void)
+{
+    track_t *t = &trk[0];
+    for (uint32_t entry = 0; entry < 2u; entry++) {
+        track_defaults_steps(t);
+        t->p[P_SLEN] = 4;
+        t->step[0].n = 1;
+        t->step[0].note[0] = 60u + 12u * entry;
+        t->step[0].vel = 100;
+        t->step[0].time = ST_NOTE;
+        trk_pid[0] = 0;                       /* save each fixture as an independent pattern */
+        if (bank_put(0, entry, 0))
+            return 1;
+    }
+    if (ent_go(0, 0))
+        return 2;
+    lists.ent[0][0][1] = REPS_CHAIN;
+    lists.song = SONG_ONCE;
+    return (uint32_t)project_save_as(0, "OLD SONG");
+}
+EXPORT uint32_t web_test_load_legacy_arrangement(void)
+{
+    project_load(0);
+    return lists.song == SONG_ONCE && lists.ent[0][0][1] == REPS_CHAIN &&
+           bank_cur(0) == 0u && trk[0].step[0].n == 1u && trk[0].step[0].note[0] == 60u;
+}
+EXPORT uint32_t web_test_active_entry(void) { return bank_cur(0); }
+#if FELUCCA_SAMPLER
+EXPORT void web_test_song_fixture(uint32_t bank)
+{
+    for (uint32_t k = 0; k < NTRK; k++) {
+        track_t *t = &trk[k];
+        uint8_t note = (uint8_t)(60u + k + 12u * bank);
+        host_preset(t, bank && k == 0u ? ENGI_SAMPLE : 0u, 0u);
+        t->p[P_SLEN] = 8;
+        t->p[P_SDIV] = k % 3u;
+        t->p[P_MUTE] = (k + bank) % 2u;
+        put_step(t, 0, 1u, &note, ST_NOTE, 0);
+    }
+    drum_mute[3] = (uint8_t)(bank + 1u);
+}
+EXPORT uint32_t web_test_song_fixture_matches(uint32_t bank)
+{
+    for (uint32_t k = 0; k < NTRK; k++) {
+        const track_t *t = &trk[k];
+        if (t->step[0].n != 1u || t->step[0].note[0] != 60u + k + 12u * bank ||
+            t->p[P_MUTE] != (int32_t)((k + bank) % 2u) || t->p[P_SDIV] != (int32_t)(k % 3u) ||
+            t->eng_req != (bank && k == 0u ? ENGI_SAMPLE : 0u))
+            return 0;
+    }
+    return drum_mute[3] == bank + 1u;
+}
+EXPORT uint32_t web_test_song_step(void) { return launch_steps; }
+EXPORT uint32_t web_test_song_position(void) { return hy_song_running ? hy_song.playing + 1u : 0u; }
+EXPORT uint32_t web_test_song_enabled(void) { return hy_song.enabled; }
+EXPORT uint32_t web_test_song_queue(void)
+{
+    uint32_t q = 0;
+    for (uint32_t i = 0; i < hy_song.length && i < 8u; i++)
+        q |= (hy_song.queue[i].bank + 1u) << (4u * i);
+    return q;
+}
+EXPORT uint32_t web_test_song_bars(uint32_t pos) { return pos < hy_song.length ? 1u << hy_song.queue[pos].bars : 0u; }
+EXPORT int web_test_song_old_settings(void)
+{
+    static const uint8_t song_v1[] = {'H', 'S', 1, 4, 0, 3, 1, 2, 0, 1, 1, 0};
+    sks_t p = persist_saved;
+    settings_export(&p);
+    memcpy(p.room, song_v1, sizeof song_v1);
+    return st_save(OBJ_SETTINGS, &p, sizeof p);
+}
+EXPORT uint32_t web_test_song_bank(void) { return proj_cur; }
+EXPORT uint32_t web_test_song_revision(uint32_t revision)
+{
+    for (uint32_t k = 0; k < NTRK; k++) {
+        uint8_t note = (uint8_t)(36u + revision * NTRK + k);
+        if (trk[k].step[0].note[0] != note)
+            return 0;
+    }
+    return 1;
+}
+EXPORT void web_test_song_revise(uint32_t revision)
+{
+    for (uint32_t k = 0; k < NTRK; k++)
+        trk[k].step[0].note[0] = (uint8_t)(36u + revision * NTRK + k);
+}
+#endif
+
 EXPORT uint16_t *web_screen(void) { return web_fb; }
 EXPORT uint32_t web_screen_draws(void) { return web_draws; }
+EXPORT uint32_t web_test_full_clears(void) { return web_full_clears; }
 EXPORT uint32_t web_now_ms(void) { return fm1_ms; }
 EXPORT uint32_t web_playing(void) { return song.playing; }
 EXPORT uint32_t web_sample_rate(void) { return FS; }

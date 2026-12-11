@@ -191,12 +191,12 @@ def ima_states(data, positions):
     return [(st[p][0] & 0xFFFF) | st[p][1] << 16 for p in positions]
 
 
-def slc_onsets(x):
-    """eng_slice.c slc_scan's AUTO slices of decoded samples x at TR, in the same integer steps (so the table
+def slc_onsets(x, rate):
+    """eng_slice.c slc_scan's AUTO slices of decoded samples x at rate, in the same integer steps (so the table
     written here is what the firmware finds): per hop of SLC_HOP the peak of the first difference and the
     plain peak; an onset is a hop where either rises 1.75x over its follower, above 1/12 (1/8) of its largest
     value, at least 50 ms after the last one; the slice starts one hop before the hop that rose"""
-    gap = ((int(round(TR / 44100 * 65536)) >> 4) * 44100 >> 12) // 20
+    gap = ((int(round(rate / 44100 * 65536)) >> 4) * 44100 >> 12) // 20
     prev = pkd = pkr = 0
     for v in x:
         pkd, pkr, prev = max(pkd, abs(v - prev)), max(pkr, abs(v)), v
@@ -224,19 +224,19 @@ class Builder:
         self.fnk = None
         self.pno = None
 
-    def slice_loop(self, name):
+    def slice_loop(self, name, rate):
         """a built-in SLICE loop (assets/breaks/NAME.wav), after every set; its slice table: decoder states at
         k * len / SLC_GRID, the AUTO slices slc_scan finds (eng_slice.c, which scans a user slot at boot)"""
         sr, x = read_any_wav(BREAKS / f"{name}.wav")
-        x = resample(x, sr, TR)
+        x = resample(x, sr, rate)
         pk = peak(x)
         x = [int(v * 30000 / pk) for v in x]
         off, _ = self.add(x, 0)
         n = len(x)
         data = self.blob[off:off + (n + 1) // 2]
         grid = ima_states(data, [k * n // SLC_GRID for k in range(SLC_GRID)])
-        hits = slc_onsets([p for p, _ in ima_steps(data, n)[1:]])
-        return dict(off=off, n=n, grid=grid, apos=hits, ast=ima_states(data, hits))
+        hits = slc_onsets([p for p, _ in ima_steps(data, n)[1:]], rate)
+        return dict(off=off, n=n, rate=rate, grid=grid, apos=hits, ast=ima_states(data, hits))
 
     def slice_piano(self):
         """SLICE's PIANO: the PIANO set's SLC_PIANO_NOTE zone (its data, no copy); its slice table: decoder states
@@ -354,7 +354,7 @@ class Builder:
     @staticmethod
     def slc_init(name, b):
         """an eng_slice.c slc_src_t initializer (len, rate, nseg, nauto, seg[], grid[], apos[], ast[])"""
-        rate = int(round(TR / 44100 * 65536))
+        rate = int(round(b.get("rate", TR) / 44100 * 65536))
 
         def lst(v, k):
             v = list(v) + [0] * (k - len(v))
@@ -398,13 +398,13 @@ def slice_on():
     return os.environ.get("FELUCCA_SLICE", "1") != "0"
 
 
-def input_key(have_cc0):
+def input_key(have_cc0, loop_rate):
     """hash of everything the header depends on"""
     h = hashlib.sha256()
     here = Path(__file__).resolve().parent
     for p in (here / "gen_samples.py", here / "sampleio.py"):
         h.update(p.read_bytes())
-    h.update(repr((sys.version_info[:2], have_cc0, slice_on())).encode())   # sum() differs across versions
+    h.update(repr((sys.version_info[:2], have_cc0, slice_on(), loop_rate)).encode())
     files = sorted(BREAKS.glob("*.wav"))
     if have_cc0:
         files += sorted(CC0.glob("*/*.wav"))
@@ -414,13 +414,14 @@ def input_key(have_cc0):
     return h.hexdigest()
 
 
-def main(out):
+def main(out, loop_rate=TR):
     have_cc0 = CC0.exists() and any(CC0.glob("*/*.wav"))
     if not have_cc0:
         print("samples: CC0 library not fetched (tools/fetch_cc0.py) - no SAMPLE sets")
-    key = input_key(have_cc0)
+    key = input_key(have_cc0, loop_rate)
+    cache = CACHE if loop_rate == TR else CACHE.with_suffix(f".{loop_rate}.cache")
     try:
-        ck, summary, text = CACHE.read_text().split("\n", 2)
+        ck, summary, text = cache.read_text().split("\n", 2)
         if ck == key:
             Path(out).write_text(text)
             print(summary + " (cached)")
@@ -435,15 +436,15 @@ def main(out):
             else:
                 b.cc0_set(name, kind)
     if slice_on():                                  # SLICE's loops: only when that engine is built
-        b.brk = b.slice_loop("break")               # last: the sets' offsets stay as they were
-        b.fnk = b.slice_loop("funk")
+        b.brk = b.slice_loop("break", loop_rate)    # last: the sets' offsets stay as they were
+        b.fnk = b.slice_loop("funk", loop_rate)
         b.slice_piano()                             # (no data of its own: the PIANO set's)
     text = b.header()
     Path(out).write_text(text)
-    CACHE.parent.mkdir(parents=True, exist_ok=True)
-    CACHE.write_text(f"{key}\n{b.summary()}\n{text}")
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(f"{key}\n{b.summary()}\n{text}")
     print(b.summary())
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else TR)

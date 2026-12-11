@@ -40,7 +40,7 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1]
 FW = SRC / "firmware"
-OUT = SRC / "build"
+OUT = Path(os.environ.get("FELUCCA_BUILD_DIR", str(SRC / "build"))).resolve()
 GEN = OUT / "gen"
 LDR = OUT / "loader"
 sys.path.insert(0, str(SRC / "tools"))
@@ -83,6 +83,8 @@ CPU2 = os.environ.get("FELUCCA_CPU2") != "0"
 
 def toolchain():
     tc = os.environ.get("JIELI_TOOLCHAIN")
+    if os.name == "nt" and tc and (Path(tc) / "pi32/bin/clang.exe").exists():
+        return Path(tc).resolve()
     if not tc or not (Path(tc) / "pi32v2" / "bin" / "clang").exists():
         raise SystemExit("JIELI_TOOLCHAIN must point at the JieLi Linux toolchain "
                          "(the directory with pi32v2/ and common/; see tools/get_toolchain.sh)")
@@ -97,6 +99,16 @@ def use_docker():
 def tc(tool, *args):
     """run a toolchain binary (pi32v2/bin/..., common/bin/...) with cwd SRC; paths relative to SRC"""
     rel = [str(Path(a).resolve().relative_to(SRC)) if isinstance(a, Path) else a for a in args]
+    if os.name == "nt":
+        names = {"cc": "clang.exe", "pi32v2/bin/ld": "pi32v2-ld.exe",
+                 "common/bin/objcopy": "llvm-objcopy.exe", "common/bin/objdump": "llvm-objdump.exe"}
+        cmd = [str(toolchain() / "pi32/bin" / names[tool]), *(["-target", "pi32v2"] if tool == "cc" else []), *rel]
+        r = subprocess.run(cmd, cwd=SRC, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if r.returncode:
+            sys.stderr.write(r.stdout + r.stderr)
+            raise SystemExit(f"build: {tool} failed")
+        if r.stderr.strip(): sys.stderr.write(r.stderr)
+        return r.stdout
     if tool == "cc":                # the toolchain's cc wrapper needs python3; call clang directly
         tool, rel = "pi32v2/bin/clang", ["-target", "pi32v2", *rel]
     if use_docker():
@@ -118,7 +130,7 @@ def tc_all(*cmds):
         return list(ex.map(lambda c: tc(*c), cmds))
 
 
-def generate():
+def generate(compact_loops=False):
     """generated headers (UI fonts, icons, keycaps, palettes, sprites, tables, samples)"""
     GEN.mkdir(parents=True, exist_ok=True)
     for old in ("felucca_font.h", "felucca_icons.h"):     # headers of the bitmap font and icon atlas
@@ -133,6 +145,8 @@ def generate():
             [tools / "gen_tables.py", GEN / "felucca_tables.h"],
             [tools / "gen_fm6_patches.py", GEN / "felucca_fm6.h"],
             [tools / "gen_samples.py", GEN / "felucca_samples.h"]]
+    if compact_loops:
+        cmds[-1].append("16000")    # BREAK and FUNK only: leave room in the FM-1 app slot for the recorder
     procs = [subprocess.Popen([sys.executable, *map(str, c)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True) for c in cmds]
     failed = []
@@ -224,7 +238,7 @@ def build_app():
     flags = [*CFLAGS, *BOARD_DEFS[BOARD], "-Ifirmware/hal", "-Ifirmware/src", "-Ibuild/gen"]
     for flag in ("FELUCCA_FLASH", "FELUCCA_OTA", "FELUCCA_OTA_DRYRUN", "FELUCCA_OTA_RAMONLY", "FELUCCA_CDC",
                  "FELUCCA_UART", "FELUCCA_UAC", "FELUCCA_UAC_TONE", "FELUCCA_UAC_48K", "FELUCCA_ICONS", "FELUCCA_SLICE", "FELUCCA_FM4",
-                 "FELUCCA_CDC_DEFAULT", "FELUCCA_CPU2", "FELUCCA_CAST"):
+                 "FELUCCA_CDC_DEFAULT", "FELUCCA_CPU2", "FELUCCA_CAST", "FELUCCA_SAMPLER"):
         v = os.environ.get(flag)    # unset: the default in firmware/src/felucca.c
         if v in ("0", "1"):
             flags.append(f"-D{flag}={v}")
@@ -432,8 +446,10 @@ def main():
         if hashlib.sha256(fm1pkg_make.sdk_file(rel)).hexdigest() != sha:
             print(f"warning: SDK {rel} differs from AC79NN_SDK_V1.2.1; the package will not match the reference")
     OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / name).unlink(missing_ok=True)  # a failed build must never leave an older installable package advertised
     with ThreadPoolExecutor(2) as ex:
-        gen, ldr = ex.submit(generate), ex.submit(build_loader)
+        compact_loops = BOARD == "fm1" and os.environ.get("FELUCCA_SAMPLER") != "0"
+        gen, ldr = ex.submit(generate, compact_loops), ex.submit(build_loader)
         gen.result()
         ota = ldr.result()
     if BOARD == "smk37":

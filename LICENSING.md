@@ -119,3 +119,26 @@ by those owners.
 ## Radio
 
 Skiff never enables the Bluetooth / Wi-Fi radio of the hardware.
+
+## Hybrid USB sample recording
+
+`firmware/src/usb_sample_rx.c` and the EP4 OUT DMA helper in
+`firmware/hal/fm1_usb.h` adapt the register setup / acknowledgement from
+[Felucca BSP](https://github.com/hugelton/felucca-bsp), revision
+`1469240242ff4bd7a5d8b0fe4ea910cb3c894daa`, `chip/usb.c` and `chip/fm1_usb.h`.
+Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments. That source
+is MPL-2.0, without an Incompatible With Secondary Licenses notice; these adapted
+parts are combined here under GPL-3.0-only using MPL-2.0 section 3.3. The MPL text
+travels in `LICENSES/MPL-2.0-Felucca-BSP.txt`. The capture state machine, recorder
+screen, ADPCM capture and bank commit code are new GPL-3.0-only code using SKIFF's
+existing FSMP sample format. No SAMPLA source is included.
+
+The USB microphone host in `firmware/src/usb_mic_host.c`,
+its EP0 control transfers in `firmware/src/usb_mic_ep0.c` and its PHY setup
+in `firmware/hal/fm1_usb.h` adapt bus and hub enumeration from
+`chip/usb_host.c` and `chip/fm1_usb.h` of the same Felucca BSP revision.
+Copyright (C) 2026 Adrien Tibi (Recursive Field Instruments) and Kerem Kilic
+(Ellic Studio). The [BSP notice](https://github.com/hugelton/felucca-bsp/blob/1469240242ff4bd7a5d8b0fe4ea910cb3c894daa/NOTICE)
+lists the original Melodee revisions and permissions. The adapted portions are
+MPL-2.0 and are combined under GPL-3.0-only using MPL-2.0 section 3.3. The
+UAC1 descriptor parser and audio conversion are new GPL-3.0-only code.

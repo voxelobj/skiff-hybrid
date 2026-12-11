@@ -73,6 +73,13 @@ static uint8_t kb_last;                  /* (#161) the note + 1 the last key set
 static uint8_t last_hits __attribute__((section(".pool")));   /* ((2.0) the notes struck, counted: the same key again
                                                                 * picks its lane again too, ui.c lane_follow) */
 static volatile uint8_t transport_req;   /* 1 start, 2 stop, 3 restart (from the UI) */
+#if FELUCCA_SAMPLER
+enum { TRANSPORT_STOP_WAIT_KEY = 4 };
+static volatile uint8_t rec_wait_key;    /* PLAY armed a start from a physical white key */
+static uint8_t rec_key_block;           /* the trigger block queues its notes until the first step opens */
+#else
+#define rec_key_block 0
+#endif
 static volatile uint8_t panic_req;       /* bit per track: release every sounding note (preset / engine change) */
 static volatile uint8_t midi_hint;       /* MIDI IN played track n - 1, which is not the selected one (the UI says so) */
 
@@ -165,6 +172,56 @@ static __attribute__((noinline)) int mo_note(track_t *t, uint32_t note, uint32_t
 }
 
 static int drum_track(const track_t *t) { return drum_engine(eng_idx(t->eng_req)); }   /* ((Skiff) DRUM or DRUM-X) */
+
+static int sample_grid_track(const track_t *t)
+{
+    return FELUCCA_SAMPLER && eng_idx(t->eng_req) == ENGI_SAMPLE;
+}
+
+#if FELUCCA_SAMPLER
+/* The pitches of the first eight white keys, also used by USR pads 1–8. */
+static const uint8_t SAMPLE_LANE_NOTE[NLANE] = {53, 55, 57, 59, 60, 62, 64, 65};
+#endif
+
+static const uint8_t *grid_lane_notes(const track_t *t)
+{
+#if FELUCCA_SAMPLER
+    if (sample_grid_track(t))
+        return SAMPLE_LANE_NOTE;
+#else
+    (void)t;
+#endif
+    return DRUM_LANE_NOTE;
+}
+
+static uint32_t sample_grid_lane(uint32_t note)
+{
+#if FELUCCA_SAMPLER
+    for (uint32_t lane = 0; lane < NLANE; lane++)
+        if (note == SAMPLE_LANE_NOTE[lane])
+            return lane;
+#else
+    (void)note;
+#endif
+    return NLANE;
+}
+
+/* Give the lane its own hit while keeping all other pitches in the step. */
+static void sample_grid_own(const track_t *t, step_t *s, uint32_t lane)
+{
+    uint32_t note = grid_lane_notes(t)[lane], n = 0;
+    if (!s->hit)
+        s->acc = 0;
+    for (uint32_t i = 0; i < s->n; i++) {
+        if (s->note[i] == note)
+            s->hit |= (uint8_t)(1u << lane);
+        else
+            s->note[n++] = s->note[i];
+    }
+    s->n = (uint8_t)n;
+    for (; n < 4u; n++)
+        s->note[n] = 0;
+}
 
 /* the 27 keys from F: black or white, and the key's place among the keys of its colour (white 0..15, black
  * 0..10). The DRUM grid: white keys are steps, black keys 1..8 lanes, 9 ACC, 10 / 11 the page */
@@ -743,18 +800,21 @@ static __attribute__((noinline)) void rec_untie(const track_t *t, step_t *s, uin
 }
 
 /* a recorded note into step s: REC (rec_note) and Skiff's TAKES (ui_take.c) merge alike */
-static void rec_put(track_t *t, step_t *s, uint32_t note, uint32_t vel)
+static int rec_put(track_t *t, step_t *s, uint32_t note, uint32_t vel)
 {
     uint32_t k;
-    if (drum_track(t)) {                            /* DRUM: into the grid (hits) */
-        uint32_t l = drum_lane(note);
+    uint32_t l = drum_track(t) ? drum_lane(note) :
+                 song.grid == 1u && t == TSEL && sample_grid_track(t) ? sample_grid_lane(note) : NLANE;
+    if (l < NLANE) {
         if (s->time != ST_NOTE || (!s->n && !s->hit)) {
             s->n = s->hit = s->acc = 0;
             s->flags = 0;
             s->vel = 0;
         }
         s->time = ST_NOTE;
-        if (note == DRUM_LANE_NOTE[l]) {            /* a lane's note: its hit */
+        if (note == grid_lane_notes(t)[l]) {       /* a lane's note: its hit */
+            if (sample_grid_track(t))
+                sample_grid_own(t, s, l);
             s->hit |= (uint8_t)(1u << l);
             if (vel > 110)
                 s->acc |= (uint8_t)(1u << l);
@@ -788,6 +848,7 @@ static void rec_put(track_t *t, step_t *s, uint32_t note, uint32_t vel)
     }
     if (vel > s->vel)
         s->vel = (uint8_t)vel;
+    return l < NLANE;
 }
 
 static void rec_note(track_t *t, uint32_t note, uint32_t vel)
@@ -804,17 +865,17 @@ static void rec_note(track_t *t, uint32_t note, uint32_t vel)
         rec_untie(t, s, idx);
     if (rec_feel && !(((1u << s->n) - 1u) & ~step_ties(s)) && !s->hit)   /* (Skiff) FEEL: a note into a step with none */
         s->nudge = (int8_t)feel_of(t, t->seq_pos, next);                 /* starting there keeps its time */
-    rec_put(t, s, note, vel);
+    int lane = rec_put(t, s, note, vel);
     t->seq_active = 1;
     if (next && !((t->nud & NUD_DONE) && t->early_idx == idx)) {   /* it sounds now: the step must not trigger it
                                                                        * again ((Skiff) unless it has, early: NUDGE) */
         if (t->rskip_idx != idx)
             t->rskip_n = 0;
         t->rskip_idx = (uint8_t)idx;
-        if (t->rskip_n < (drum_track(t) ? NLANE : 4u))
+        if (t->rskip_n < (lane ? NLANE : 4u))
             t->rskip[t->rskip_n++] = (uint8_t)note;
     }
-    if (drum_track(t))                              /* DRUM: no holds (hits) */
+    if (lane)
         return;
     if (t->rh_n && t->rh_start != idx && rec_poly(t)) {   /* ((2.0) one in another step goes on: each its own */
         if (!rec_mix[ti])
@@ -946,7 +1007,8 @@ static void rec_release(track_t *t, uint32_t note)
 static __attribute__((noinline)) void cin_keep(track_t *t, uint32_t note, uint32_t vel)
 {
     uint32_t i = trk_index(t), k;
-    if (cin_left != 1u || cin_pos < click_beat_len() / 2u || !((song.rec >> i) & 1u) || (t->p[P_AMODE] && !in_solo))
+    if ((!rec_key_block && (cin_left != 1u || cin_pos < click_beat_len() / 2u)) ||
+        !((song.rec >> i) & 1u) || (t->p[P_AMODE] && !in_solo))
         return;
     for (k = 0; k < cin_n[i] && cin_note[i][k] != note; k++)
         ;
@@ -967,11 +1029,11 @@ static void input_on(track_t *t, uint32_t note, uint32_t vel)
         fol_key(t, note, 1);                        /* ((2.1) the chord it holds, for the tracks following it) */
     last_note = (uint8_t)note;
     last_hits++;
-    if (cin_left)
+    if (cin_left || rec_key_block)
         cin_keep(t, note, vel);
-    if (rec_on(t) && !arp)                          /* (ARP on: arp_tick records its notes) */
+    if (!rec_key_block && rec_on(t) && !arp)        /* (ARP on: arp_tick records its notes) */
         rec_note(t, note, vel);
-    else if (!arp)
+    else if (!rec_key_block && !arp)
         take_note(t, note, vel);                    /* (Skiff) not recorded: TAKES' log (take.c) */
     if (arp)
         arp_add(t, note);
@@ -987,7 +1049,7 @@ static void input_off(track_t *t, uint32_t note)
         fol_key(t, note, 0);                        /* ((2.1) one fewer holding its chord) */
     if (midi_note_held(t, note))
         return;
-    if (cin_left) {                                 /* a kept note let go before step 1: recorded, then let go */
+    if (cin_left || rec_key_block) {                /* a kept note let go before step 1: recorded, then let go */
         uint32_t i = trk_index(t), k;
         for (k = 0; k < cin_n[i]; k++)
             if (cin_note[i][k] == note)
@@ -1193,6 +1255,9 @@ static void kb_outer(void)
 /* the keys' changes, once a block. ((2.2) Not inlined, and measured on its own (tests/target_budget.py): its loop over
  * the 27 keys (which runs only when one changed) laid out inside the audio ISR's own made that ISR's static cost jump
  * with every small change in what it inlines (#74; a key's note to MIDI OUT here) */
+#if FELUCCA_SAMPLER
+static void seq_start(void);
+#endif
 static __attribute__((noinline)) void keyboard_block(void)
 {
     uint32_t cur = fm1_in.notes, ch, k;
@@ -1218,6 +1283,16 @@ static __attribute__((noinline)) void keyboard_block(void)
     }
     lay = (fm1_in.buttons & kb_mask) || kb_lock;  /* (#83: kb_lock, a layer locked open with no button held) */
     fx = (fm1_in.buttons & perf_mask) || (kb_lock & 2u);
+#if FELUCCA_SAMPLER
+    const uint32_t white_keys = 0x05AD5AD5u;     /* F3 through G5 on the 27-note panel */
+    if (rec_wait_key && !song.playing && !song.g[G_CLOCK] && !song.grid && !lay && !kb_asleep &&
+        (cur & ch & white_keys) && (song.rec & (1u << song.sel))) {
+        seq_start();
+        memset(cin_n, 0, sizeof cin_n);
+        rec_key_block = cin_flush = 1;
+    }
+#endif
+    const uint8_t *lanes = grid_lane_notes(TSEL);
     for (k = 0; k < 27u; k++) {
         if (!((ch >> k) & 1u))
             continue;
@@ -1237,8 +1312,8 @@ static __attribute__((noinline)) void keyboard_block(void)
             }
             if (song.grid == 2u)                  /* NAME (ui_name.c): every key types, none sounds */
                 kb_note[k] = KB_SILENT;
-            else if (song.grid)                   /* the DRUM grid: a lane key plays its lane, the rest are the UI's */
-                kb_note[k] = key_black(k) && key_place(k) < NLANE ? DRUM_LANE_NOTE[key_place(k)] : KB_SILENT;
+            else if (song.grid)                   /* a lane key plays its lane, the rest are the UI's */
+                kb_note[k] = key_black(k) && key_place(k) < NLANE ? lanes[key_place(k)] : KB_SILENT;
             else
                 kb_note[k] = (uint8_t)kb_map(&trk[kb_trk[k]], k);
             if (kb_note[k] == KB_SILENT)
@@ -1277,6 +1352,9 @@ static void mo_rt(uint32_t b, uint32_t due) { (void)mo_put(0x0Fu | b << 8, due);
 static void seq_start(void)
 {
     uint32_t i;
+#if FELUCCA_SAMPLER
+    rec_wait_key = 0;
+#endif
     if (clock_out()) {                             /* ((2.2) Start, and the first pulse with this block, step 0's) */
         mo_rt(0xFAu, mo.tick);
         mn.started = 1;
@@ -1381,6 +1459,9 @@ static void mo_motion_end(void);                   /* ((2.2) motion_end, an EXT 
 static void seq_stop(void)
 {
     uint32_t i;
+#if FELUCCA_SAMPLER
+    rec_wait_key = rec_key_block = 0;
+#endif
     song.playing = 0;
     free_stop();                                   /* ((2.5) take.c: what is played from now: a free take */
     thr_out = 0;                                   /* (Skiff) the throws back at once (throw.c) */
@@ -1569,9 +1650,10 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
     }
     if (m && !miss && !(skip & SEQ_REP))
         fol_step(t, nn, m);                         /* ((2.1) its chord now, for the tracks following it) */
+    const uint8_t *lanes = grid_lane_notes(t);
     for (i = 0; i < NLANE; i++)
         if ((s->hit >> i) & 1u) {
-            nn[m] = DRUM_LANE_NOTE[i];
+            nn[m] = lanes[i];
             vv[m] = (uint8_t)((s->acc >> i) & 1u ? 127u : vel);
             sk |= ((skip >> (8u + i)) & 1u) << m;
             m++;
@@ -1700,12 +1782,13 @@ static __attribute__((noinline)) void seq_fire(track_t *t, uint32_t idx, uint32_
         skip = SEQ_MISS;
     mo_motion(t, idx, skip == SEQ_ROLLED);
     if (t->rskip_n && t->rskip_idx == idx) {
+        const uint8_t *lanes = grid_lane_notes(t);
         for (k = 0; k < t->rskip_n; k++) {
             for (i = 0; i < s->n; i++)
                 if (s->note[i] == t->rskip[k])
                     skip |= 1u << i;
             for (i = 0; i < NLANE; i++)
-                if (((s->hit >> i) & 1u) && DRUM_LANE_NOTE[i] == t->rskip[k])
+                if (((s->hit >> i) & 1u) && lanes[i] == t->rskip[k])
                     skip |= 1u << (8u + i);
         }
         t->rskip_n = 0;
@@ -1729,7 +1812,7 @@ static __attribute__((noinline)) uint32_t seq_time(track_t *t, uint32_t idx, uin
     uint32_t vel = (s->flags & SF_ACCENT) ? 127u : (s->vel ? s->vel : 96u);
     if (s->time != ST_NOTE || (!s->n && !s->hit) || step_ratchet(s) != 1u)
         return 0;
-    return mod_time(t, s->n ? s->note[0] : DRUM_LANE_NOTE[__builtin_ctz(s->hit) & (NLANE - 1u)], vel, cur);
+    return mod_time(t, s->n ? s->note[0] : grid_lane_notes(t)[__builtin_ctz(s->hit) & (NLANE - 1u)], vel, cur);
 }
 static __attribute__((noinline)) void seq_enter(track_t *t, uint32_t period, uint32_t len)
 {
@@ -1991,6 +2074,9 @@ static __attribute__((noinline)) void cin_record(void)
 {
     uint32_t i, k;
     cin_flush = 0;
+#if FELUCCA_SAMPLER
+    rec_key_block = 0;
+#endif
     for (i = 0; i < NTRK; i++) {
         track_t *t = &trk[i];
         for (k = 0; k < cin_n[i]; k++)
@@ -2079,8 +2165,18 @@ static __attribute__((noinline)) void events_block(uint32_t n)
         else
             seq_go();                               /* ((2.5) from the top, or SONG's entry: seq_go) */
         transport_req = 0;
-    } else if (transport_req == 2u) {
+    } else if (transport_req == 2u
+#if FELUCCA_SAMPLER
+               || transport_req == TRANSPORT_STOP_WAIT_KEY
+#endif
+    ) {
+#if FELUCCA_SAMPLER
+        uint8_t wait = transport_req == TRANSPORT_STOP_WAIT_KEY && !clock_mode && song.rec;
+#endif
         seq_stop();
+#if FELUCCA_SAMPLER
+        rec_wait_key = wait;
+#endif
         transport_req = 0;
     } else if (transport_req == 3u) {                 /* GLO + PLAY: from the top without stopping (INT clock) */
         if (!clock_mode) {

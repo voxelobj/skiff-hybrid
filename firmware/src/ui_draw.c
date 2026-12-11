@@ -585,6 +585,10 @@ static void sound_name(const track_t *t, char *b)
 {
     const engine_t *e = ENGINES[t->eng_req % NENGINES];
     uint32_t u = t->eng_req % NENGINES == ENGI_DRUM ? drum_user(t->p) : 0u;
+#if FELUCCA_SAMPLER
+    if (t->eng_req == ENGI_SAMPLE && t->p[P_E0] >= SMP_NSETS && t->p[P_E0] < SMP_NALL)
+        u = (uint32_t)t->p[P_E0] - SMP_NSETS + 1u;
+#endif
     b[0] = 0;
     if (user_of(t) < UP_SLOTS)
         up_name(user_of(t), b);
@@ -667,7 +671,7 @@ static void draw_foot(void)
         char ha[24], hb[16];
         foot_hint(ha, hb);
         sig += str_hash(str_hash(act_ready() ? 7u : 3u, ha), hb) + (uint32_t)ui.act2 * 7717u + (uint32_t)ui.ev_del * 1931u;
-        if (pg->graph == GR_SONG)                      /* ((Skiff phase 5) SONG's: the whole of it, EDIT's; (2.0, #30) */
+        if (FELUCCA_LEGACY_ARRANGER && pg->graph == GR_SONG)                      /* ((Skiff phase 5) SONG's: the whole of it, EDIT's; (2.0, #30) */
             sig += str_hash(5u, song_act_name()) + (uint32_t)bank_used(song.sel, sg.entry) * 6007u +   /* the entry's */
                    ent_at48(song.sel % NTRK, sg.entry % NENT) * 13u +   /* ((2.5, 2B) its bars) */
                    ent_len48(song.sel % NTRK, sg.entry % NENT) * ent_reps(song.sel % NTRK, sg.entry % NENT) * 7u +
@@ -685,6 +689,10 @@ static void draw_foot(void)
         sig += str_hash(0x4C45u, ln);
     }
     sig += ret * 0x2E7B5u;
+#if FELUCCA_SAMPLER
+    uint32_t wait_key = rec_wait_key;
+    sig += wait_key * 23011u;
+#endif
     if (!ui.force && sig == ui.foot_sig)
         return;
     ui.foot_sig = sig;
@@ -693,6 +701,13 @@ static void draw_foot(void)
         ne_rule(0, 1);
     if (ux.quark)                                      /* (Skiff Q2) QUARK: a dotted rule */
         qk_rule(0);
+#if FELUCCA_SAMPLER
+    if (wait_key) {
+        cv_free_text(8, ly, &AF_S, "WHITE KEY STARTS RECORDING", T_ACCENT, T_BG, 224);
+        cv_blit(0, foot_y());
+        return;
+    }
+#endif
     if (ui.ml.on && !act_cols()) {                    /* ((1.3) MIDI LEARN: what is picked and its CC, OCT+ DONE at the
                                                        * right, for the whole line (midi_learn.c ml_line) */
         char ln[24];
@@ -708,7 +723,7 @@ static void draw_foot(void)
         cv_blit(0, foot_y());
         return;
     }
-    if (act_cols() && pg->graph == GR_SONG) {         /* (Skiff phase 5) SONG: what OCT+ does, then EDIT CLEAR (not with
+    if (act_cols() && (FELUCCA_LEGACY_ARRANGER && pg->graph == GR_SONG)) {         /* (Skiff phase 5) SONG: what OCT+ does, then EDIT CLEAR (not with
                                                        * a pick), side by side (the mockup's), the title right */
         khint_t kh[1] = {{KC_OCTUP, song_act_name()}};   /* ((Skiff U2) CLEAR: KNOB 2's, no EDIT) */
         uint32_t n = 1u;
@@ -751,7 +766,7 @@ static void draw_foot(void)
         }
         {
             int32_t x1 = foot_hint_r(ti), w = kh_w(kh[0].key, kh[0].act) + 8 + kh_w(kh[1].key, kh[1].act);
-            if (pg->graph == GR_BANK && 8 + w < x1)    /* ((Skiff phase 5) the pool view: side by side, the mockup's) */
+            if ((FELUCCA_LEGACY_ARRANGER && pg->graph == GR_BANK) && 8 + w < x1)    /* ((Skiff phase 5) the pool view: side by side, the mockup's) */
                 x1 = 8 + w;
             cv_key_row(8, x1, ly - KC_TY, kh, 2, act_ready() ? 3u : 2u, T_BG);
         }
@@ -790,7 +805,11 @@ static void draw_foot(void)
 #if BOARD_SMK37
             cv_free_hint(8, ly, "HOLD [KNOB BANK] SHIFT", T_MID, T_BG, 160);   /* (SMK37_UX.md extra buttons A) */
 #else
-            cv_free_hint(8, ly, "HOLD [HOME] SHIFT", T_MID, T_BG, 160);
+            cv_free_hint(8, ly,
+#if FELUCCA_SAMPLER
+                TSEL->eng_req == ENGI_SAMPLE && !transport_busy() ? "HOME+OCT+ SAMPLE" :
+#endif
+                "HOLD [HOME] SHIFT", T_MID, T_BG, 160);
 #endif
         if ((home_lanes() && !ui_hints_off) || hints) {   /* (an action page's or a grid's hints: the title) */
             if (pi != ICON_NONE) {
@@ -975,7 +994,7 @@ static void draw_columns(void)
         sheet_of(cur_page()->graph)->cards();
         return;
     }
-    if (cur_page()->graph == GR_SONG) {                  /* (Skiff phase 5) ENTRY PATTERN REPS SONG (ui_input.c song_knob):
+    if (FELUCCA_LEGACY_ARRANGER && cur_page()->graph == GR_SONG) {                  /* (Skiff phase 5) ENTRY PATTERN REPS SONG (ui_input.c song_knob):
                                                          * the selected track's entry picked; its pattern (KNOB 2's pick
                                                          * while there is one), its repeats; SONG */
         uint32_t k = song.sel % NTRK, e = sg.entry % NENT, p = song_pick();
@@ -1003,7 +1022,7 @@ static void draw_columns(void)
                     lists.song ? 1000 : 0, ICON_AUTO);   /* ((2.0, #47) OFF ON ONCE) */
         return;
     }
-    if (cur_page()->graph == GR_BANK) {                  /* (Skiff phase 5) the pool view: PATTERN, its LEN, how many
+    if (FELUCCA_LEGACY_ARRANGER && cur_page()->graph == GR_BANK) {                  /* (Skiff phase 5) the pool view: PATTERN, its LEN, how many
                                                          * use it, ((2.0) ACTION; was CLEAR) (bank.c pool_refs) */
         uint32_t id = ui.bslot % NPAT, len = pool_len(id), n = len ? pool_refs(id) : 0u;
         pat_num(val, id);
@@ -1094,12 +1113,12 @@ static void draw_columns(void)
         }
         return;
     }
-    if (cur_page()->scope == SC_STEP && drum_track(TSEL)) {   /* the grid ((2.0) PRESETS the cursor): LANE, the cursor's
-                                                         * HIT ACC, the selection's VELOCITY */
+    if (cur_page()->scope == SC_STEP && (drum_track(TSEL) || grid_page(TSEL, cur_page()->graph))) {
+        /* Grid controls: lane, selected hit and accent, and velocity. */
         const step_t *st = &TSEL->step[ui.cursor];
-        uint32_t b = 1u << ui.lane, on = (step_lanes(st) & b) != 0u, ac = (step_accents(st) & b) != 0u;
+        uint32_t b = 1u << ui.lane, on = (grid_lanes(TSEL, st) & b) != 0u, ac = (grid_accents(TSEL, st) & b) != 0u;
         uint32_t f = sel_first(TSEL);
-        draw_column(0, "LANE", drum_lane_name(TSEL, ui.lane), "", VR_LIVE, -1, ICON_AUTO);
+        draw_column(0, "LANE", grid_lane_name(TSEL, ui.lane), "", VR_LIVE, -1, ICON_AUTO);
         draw_column(1, "HIT", on ? "ON" : "--", "", on ? VR_LIVE : VR_DIM, -1, ICON_AUTO);
         draw_column(2, "ACC", ac ? "ON" : "--", "", ac ? VR_LIVE : VR_DIM, -1, ICON_AUTO);
         fmt_int(val, f < NSTEP ? (int32_t)step_vel(&TSEL->step[f]) : 0);
@@ -1192,6 +1211,39 @@ static void draw_columns(void)
 }
 
 
+#if FELUCCA_SAMPLER
+/* Hybrid's startup screen, shared by the FM-1 and the browser build. */
+static void draw_splash(void)
+{
+    const uint16_t panel = RGB(24, 33, 38), ink = RGB(237, 251, 247), mint = RGB(122, 225, 204);
+    lcd_fill(0, 0, 240, 240, RGB(8, 13, 16));
+    lcd_fill(32, 32, 176, 176, panel);
+    draw_text_line(32, 45, 176, &AF_L, "HYBRID", ink, panel, 1);
+    draw_text_line(32, 77, 176, &AF_S, FELUCCA_VERSION, ink, panel, 1);
+
+    uint32_t w = HYBRID_SPLASH_W, h = HYBRID_SPLASH_H;
+    cv_begin(w, h + 4u, panel);
+    const uint8_t *src = HYBRID_SPLASH_RLE;
+    uint16_t *dst = cv_px;
+    while (dst < cv_px + w * h) {
+        uint32_t index = *src++, count = 1u;
+        if (index >= 128u && index < 254u) {
+            count = index - 126u;
+            index = *src++;
+        }
+        if (index == 254u)
+            index = 128u + *src++;
+        uint16_t color = swap16(HYBRID_SPLASH_COLORS[index]);
+        while (count--)
+            *dst++ = color;
+    }
+    uint32_t left = (240u - w) / 2u;
+    for (uint32_t x = 56; x < 183u; x += 6)
+        cv_rect(x - left, h + 3u, 3, 1, RGB(65, 96, 108));
+    cv_blit(left, 160u - h);
+    draw_text_line(32, 177, 176, &AF_S, "on Skiff v2.7.2", mint, panel, 1);
+}
+#else
 /* The power-on splash (main.c fm1_main, web/emu felucca_web.c; 1.1.5): a RAISE square centred on the screen, square
  * corners (in every style; LINE too: RAISE from the palette's SURF), in it in AF_M, the ink SPL_PAD in from the left:
  * at the top the name and the version, the first line's capitals' top SPL_PAD down; at the bottom the maker and
@@ -1271,6 +1323,7 @@ static void draw_splash(void)
     }
     lcd_sync();
 }
+#endif
 
 /* UPDATE MODE countdown (main.c: OCT- + OCT+ held): over everything, the menu and the dialogs too */
 static void draw_uboot(void)
@@ -1352,19 +1405,29 @@ static void confirm_text(char *a, char *b)
     uint32_t k = ui.confirm_trk;
     b[0] = 0;
     switch (ui.confirm) {
+#if FELUCCA_SAMPLER
+    case CF_HY_BANK:
+        str_cpy(a, "REPLACE BANK 1?", 24);
+        a[13] = (char)('1' + (k & 3u));
+        if (!project_name(k & 3u, b))
+            b[0] = 0;
+        break;
+#endif
     case CF_OVR_PROJ:
         str_cpy(a, "OVERWRITE PROJECT A?", 24);
         a[18] = (char)('A' + (k & 3u));
         if (!project_name(k & 3u, b))                   /* the project's name */
             b[0] = 0;
         break;
+#if FELUCCA_LEGACY_ARRANGER
     case CF_CLEAR_SONG:                                 /* ((2.5, 3A) SAVE > PROJECT's KNOB 3) */
         str_cpy(a, "CLEAR THE SONG?", 24);
         str_cpy(b, "its lists; the patterns stay", 40);
         break;
+#endif
     case CF_CLEAR_TRKS:
         str_cpy(a, "CLEAR ALL TRACKS?", 24);
-        str_cpy(b, "the patterns stay in PATTERNS", 40);
+        str_cpy(b, FELUCCA_LEGACY_ARRANGER ? "the patterns stay in PATTERNS" : "the sounds stay", 40);
         break;
     case CF_RESET_SET:                                  /* ((Skiff U4, A3) MENU > SYSTEM > RESET SETTINGS) */
         str_cpy(a, "RESET SETTINGS?", 24);
@@ -1411,6 +1474,7 @@ static void confirm_text(char *a, char *b)
         str_cpy(a + str_len(a), "?", 2);
         up_name(k, b);
         break;
+#if FELUCCA_LEGACY_ARRANGER
     case CF_CLEAR_ENTRY: {                              /* (Skiff phase 5) SONG: "CLEAR ENTRY C?", its first line (the
                                                          * rest: draw_confirm, ui_blocks.c) */
         char l[3][32];
@@ -1445,6 +1509,7 @@ static void confirm_text(char *a, char *b)
         str_cpy(a + str_len(a), " UNUSED?", 24 - str_len(a));
         str_cpy(b, "patterns no entry uses", 40);
         break;
+#endif
     default:
         str_cpy(a, "CLEAR T1 SEQUENCE?", 24);     /* the header (T1..T4) is hidden */
         a[7] = (char)('1' + k % NTRK);
@@ -1476,6 +1541,12 @@ static void ui_draw(void)
 }
 static void ui_draw_page(uint32_t counting)
 {
+#if FELUCCA_SAMPLER
+    if (sample_modal) {
+        sample_record_draw();
+        return;
+    }
+#endif
     if (ui.uboot) {
         draw_uboot();
         draw_head();
@@ -1526,6 +1597,10 @@ static void ui_draw_page(uint32_t counting)
         ui.force = 0;
         return;
     }
+#if FELUCCA_SAMPLER
+    if (hy_song_draw())
+        return;
+#endif
     if (!ui.home && !page_visible(ui.page)) {          /* a page the track no longer has (another track, another
                                                          * engine): (Skiff U3, N3) its family's first, or HOME, and why */
         uint32_t f = page_vis_first(PAGES[ui.page].fam);

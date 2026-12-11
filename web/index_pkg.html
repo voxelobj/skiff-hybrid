@@ -203,11 +203,15 @@ async function imageFor(entry) {
 
 // the bar: the running firmware's check takes the first 5 %, the loader's write (forward only) the rest
 const stepper = () => (k, a) => {
-  log(`${k} ${a ?? ""}`);
+  if (k !== "verify" && k !== "write") log(`${k} ${a ?? ""}`);
   if (k === "start") sayK("start");
   if (k === "verify") { sayK("verify"); $("bar").value = Math.min(5, a * 5 / 80); }
   if (k === "loader") sayK("loader");
-  if (k === "write") { if (lastKey !== "write") sayK("write"); $("bar").value = 5 + a * 0.95; }
+  if (k === "write") {
+    const percent = ` ${Math.floor(a)}%`;
+    if (lastKey !== "write" || lastArg !== percent) sayK("write", percent);
+    $("bar").value = 5 + a * 0.95;
+  }
   if (k === "dropped") sayK("dropped");
   if (k === "resume") sayK("resume", `${a}`);
   if (k === "reboot") sayK("reboot");

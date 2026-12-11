@@ -77,7 +77,7 @@ static int ed_menu_handle(uint32_t cmd, const uint8_t *a, uint32_t n)
     row = ED_MENU[i][0];
     menu_put(row, (uint32_t)clamp(v, 0, (int32_t)menu_n(row) - 1));
     if (row == MI_SERIAL)
-        menu_serial_at = fm1_ms | 1u;                  /* (applied 200 ms after this reply: usb_serial_apply) */
+        menu_serial_at = fm1_ms | 1u;                  /* (applied 200 ms after this reply: usb_settings_apply) */
     ui.force = 1;                                      /* (the MENU page, if shown, redraws) */
     ed_b(ed_menu_save());
     ed_b(a[0]);

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments */
-/* FM-1 USB0 full-speed device controller, register level only
+/* FM-1 USB0 full-speed controller, register level only
  * The protocol (descriptors, EP0 requests,
  * MIDI / CDC / SysEx) is the driver src/usb.c, shared with the update loader
  * and the host tests; this header is every USB register access it makes.
@@ -65,6 +65,28 @@ FM1_INLINE void fm1_usb_off(void)
     FM1_USB_IO_CON0 = 0x0Cu;
 }
 
+/* Host PHY setup from Felucca BSP (MPL-2.0), following the AC79 SDK.
+ * The caller waits at least 20 ms both before and after this. VBUS is external. */
+FM1_INLINE void fm1_usb_host_attach(void *ep0)
+{
+    FM1_CLK_CON1 &= ~3u;
+    FM1_USB_EP0_ADR = (uint32_t)(uintptr_t)ep0;
+    for (uint32_t ep = 1; ep <= 3; ep++)
+        FM1_USB_EP_RADR(ep) = (uint32_t)(uintptr_t)ep0;
+    FM1_USB_EP4_RADR = (uint32_t)(uintptr_t)ep0;
+    FM1_USB_CON0 = FM1_USB_CON1 = 0;
+    FM1_USB_IO_CON0 = 0;
+    FM1_USB_IO_CON0 |= (1u << 10) | (1u << 9) | (1u << 5) | (1u << 4);
+    FM1_USB_IO_CON0 &= ~((1u << 11) | (1u << 8));
+    FM1_USB_CON0 |= 0x25u;                              /* PHY_ON | USB_NRST | VBUS valid */
+}
+
+FM1_INLINE uint32_t fm1_usb_line(void) { return (FM1_USB_CON0 >> 16) & 3u; }
+
+/* AC79 SDK usb_sie_enable(USB0). Keep the SIE's interrupt sources masked
+ * for a polled host; this enables the controller after bus reset. */
+FM1_INLINE void fm1_usb_host_sie_enable(void) { FM1_USB_CON0 |= 1u << 11; }
+
 /* SIE access through CON1: only while CON0.bit2 (USB_NRST) is set */
 FM1_INLINE uint32_t fm1_usb_sie_on(void) { return FM1_USB_CON0 & 4u; }
 FM1_INLINE void fm1_usb_sie_wr_start(uint32_t r, uint32_t v)
@@ -98,6 +120,8 @@ FM1_INLINE void fm1_usb_ep_send(uint32_t ep, void *p, uint32_t n)
 /* EP4 IN (the USB audio stream, isochronous): its DMA address and count have their own
  * registers (SDK usb_set_dma_taddr / usb_write_ep_cnt, id 0, ep 4) */
 FM1_INLINE void fm1_usb_ep4_txbuf(void *p) { FM1_USB_EP4_TADR = (uint32_t)(uintptr_t)p; }
+/* Hybrid: EP4 OUT DMA, separate from EP4 IN (as Felucca BSP fm1_usb.h, MPL-2.0). */
+FM1_INLINE void fm1_usb_ep4_rxbuf(void *p) { FM1_USB_EP4_RADR = (uint32_t)(uintptr_t)p; }
 FM1_INLINE void fm1_usb_ep4_send(void *p, uint32_t n)
 {
     __asm__ volatile("csync" ::: "memory");

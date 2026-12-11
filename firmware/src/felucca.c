@@ -27,6 +27,12 @@
 #ifndef FELUCCA_UAC_TONE
 #define FELUCCA_UAC_TONE 0       /* bench: the USB input sends test triangles instead of the music */
 #endif
+#ifndef FELUCCA_SAMPLER
+#define FELUCCA_SAMPLER (FELUCCA_FLASH && FELUCCA_UAC && !BOARD_SMK37)
+#endif
+#if FELUCCA_SAMPLER && (!FELUCCA_FLASH || !FELUCCA_UAC || BOARD_SMK37)
+#error "USB sampler requires FM-1, flash storage and USB Audio"
+#endif
 #ifndef FELUCCA_UART
 #if BOARD_SMK37
 #define FELUCCA_UART 0           /* SMK-37 Pro: the TRS jack is MIDI OUT (UART1 TX, PC7), no MIDI IN; PH8 is a key-matrix
@@ -46,7 +52,7 @@
 #endif
 #endif
 #ifndef FELUCCA_VERSION
-#define FELUCCA_VERSION "v2.7.2"       /* Skiff's; shown in the menu, the console and the editor; build.py --release X.Y */
+#define FELUCCA_VERSION "v2.7.2-hybrid.31" /* Hybrid USB sampler and song banks */
 #endif
 #if FELUCCA_OTA && !FELUCCA_FLASH
 #error "FELUCCA_OTA needs FELUCCA_FLASH"
@@ -127,8 +133,10 @@ static void cast_piece(void);
 #include "voice.c"
 #include "slicer.c"              /* per-track SLICER insert, used by fx.c */
 #include "fx.c"
+#include "sample_record.c"     /* Hybrid: shared USB capture / ADPCM, after the delay RAM */
 
 /* ------------------------------------------------- MIDI, sequencer --- */
+#define FELUCCA_USB_MIC FELUCCA_SAMPLER
 #include "usb.c"
 #if FELUCCA_UART
 #include "midi_uart.c"
@@ -143,6 +151,7 @@ static void cast_piece(void);
 #include "icons.c"               /* parameter icons (FELUCCA_ICONS), used by ui_draw.c */
 #include "ui_graph.c"
 #include "ui_draw.c"
+#include "ui_sample_record.c"
 #include "ui_menu.c"
 #include "ui_input.c"
 #include "ui_layer.c"              /* the quick layers (FX GLO SCL EDIT REC held; SEQ TOOLS: ui_tools.c) */
@@ -156,6 +165,8 @@ static void cast_piece(void);
 #include "upreset.c"             /* user presets (RAM mirror; flash with FELUCCA_FLASH) */
 #include "project.c"
 #include "bank.c"                /* Skiff: the pattern bank (SAVE > PATTERNS) */
+#include "hybrid_song.c"
+#include "sample_record_store.c"
 #if FELUCCA_OTA
 #include "ota.c"
 #include "ota_hw.c"

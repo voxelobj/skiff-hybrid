@@ -97,6 +97,32 @@ static void shed_voice(void)
     }
 }
 
+#if FELUCCA_SAMPLER
+static __attribute__((noinline)) void sample_preview_half(int32_t *out)
+{
+    int32_t gain = (int32_t)song.master_q12;
+    int32_t dac_gain = MASTER_FULL;
+    if (srec.state == SR_TAKE) {
+        sample_monitor_reset();
+        sample_preview_render(out, HALF_FRAMES, fx_usb_fixed ? MASTER_FULL : gain);
+        dac_gain = fx_usb_fixed ? gain : MASTER_FULL;
+#if FELUCCA_UAC
+        uac_render_start();
+        memset(dac_lo, 0, sizeof dac_lo);
+        for (uint32_t i = 0; i < HALF_FRAMES; i += CTL)
+            uac_tap(out + 2u * i, dac_lo, CTL);
+#endif
+    } else {
+        sample_monitor_render(out, gain);            /* the FM-1's speaker/headphones only */
+#if FELUCCA_UAC
+        uac.go = 0;                                  /* keep the input out of the USB return */
+#endif
+    }
+    for (uint32_t i = 0; i < HALF_WORDS; i++)
+        out[i] = out[i] * dac_gain >> (12 - OUT_SHIFT);
+}
+#endif
+
 void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) */
 {
     uint8_t p;
@@ -109,6 +135,15 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
     if (p & FM1_AUDIO_HALF) {
         uint32_t half = fm1_audio_free_half(), b, us;
         int32_t *o = &abuf[half * HALF_WORDS];
+#if FELUCCA_SAMPLER
+        if (sample_modal) {                     /* lend delay RAM only while the entire renderer / CPU1 is idle */
+            sample_preview_half(o);
+            fm1_audio_ack_half();
+            audio_halves++;
+            felucca_dbg.in_audio = 0;
+            return;
+        }
+#endif
         if (shed_req) {
             shed_req = 0;
             shed_voice();

@@ -299,6 +299,10 @@ static int gr_run(gr_part_t *P, gr_grain_t *g, int32_t *acc, uint32_t n)
     uint32_t i, m = n < g->left ? n : g->left, step = g->step, pos = g->pos;
     int32_t a = g->a, b = g->b, frac = g->frac, w0, w1, wq, dq;
     const smp_zone_t *z = g->z;
+#if FELUCCA_SAMPLER
+    uint32_t src = P->src - 1u;
+    uint32_t norm_q8 = src < SMP_NSETS ? 0u : usr_norm_q8[(src - SMP_NSETS) % SMP_USER_SLOTS];
+#endif
     w0 = mulq15(gr_win(g->wph), g->gain);
     g->wph += g->winc * m;
     g->left -= m;
@@ -309,6 +313,9 @@ static int gr_run(gr_part_t *P, gr_grain_t *g, int32_t *acc, uint32_t n)
         int32_t pred = g->pred, idx = g->idx;
         for (i = 0; i < m; i++) {
             int32_t s = a + (((b - a) * (frac >> 1)) >> 15);
+#if FELUCCA_SAMPLER
+            s = smp_normalize(s, norm_q8);
+#endif
             acc[i] += (s * (wq >> 10)) >> 15;
             wq += dq;
             frac += (int32_t)step;
@@ -324,6 +331,9 @@ static int gr_run(gr_part_t *P, gr_grain_t *g, int32_t *acc, uint32_t n)
         int16_t *rb = P->rb[g - P->g];
         for (i = 0; i < m; i++) {
             int32_t s = a + (((b - a) * (frac >> 1)) >> 15);
+#if FELUCCA_SAMPLER
+            s = smp_normalize(s, norm_q8);
+#endif
             acc[i] += (s * (wq >> 10)) >> 15;
             wq += dq;
             frac -= (int32_t)step;

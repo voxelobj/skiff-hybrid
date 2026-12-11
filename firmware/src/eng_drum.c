@@ -257,6 +257,9 @@ static void drum_note_on(track_t *t, voice_t *v)
     u = drum_user(t->p);
     if (u && v->env && L->owner == i + 1u && (v->s[5] & 0x8000) && v->s[6] != 1) {   /* ((#35) its sample still */
         int32_t o = v->s[3] + (((v->s[1] - v->s[3]) * (int32_t)(v->ph[1] >> 1)) >> 15);   /* playing (env: sounding, */
+#if FELUCCA_SAMPLER
+        o = smp_normalize(o, smp_zone_gain((uint32_t)v->s[5]));
+#endif
         o = t->p[P_E2] < 64 ? (int32_t)v->ph[2] : (o * (v->s[7] >> 9)) >> 15;    /* voice_start): where it is now, */
         v->s[4] = clamp(o + v->s[4], -32767, 32767);    /* the new hit's declick (drum_smp) */
     } else {
@@ -337,6 +340,9 @@ static __attribute__((noinline)) void drum_smp(track_t *t, voice_t *v, int32_t *
 {
     const int16_t *p = t->p;
     const smp_zone_t *z = smp_zone((uint32_t)v->s[5]);
+#if FELUCCA_SAMPLER
+    uint32_t norm_q8 = smp_zone_gain((uint32_t)v->s[5]);
+#endif
     int32_t d16 = clamp(st * 16 + (p[P_E1] - 64) * 3 + (p[P_LTUNE0 + ln] - 64) * 3, -1536, 576);
     int32_t dd = p[P_E3] - 64 + p[P_LDECAY0 + ln], sh = v->s[6] == 2 ? 4 : dd < 0 ? clamp(17 + dd / 4, 6, 17) : 0;
     int32_t lp = p[P_E2] < 64 ? 2000 + p[P_E2] * 480 : 0, y = (int32_t)v->ph[2], drv = p[P_E7], g = 0, mk = 0, s;
@@ -367,6 +373,9 @@ static __attribute__((noinline)) void drum_smp(track_t *t, voice_t *v, int32_t *
         if (v->s[6] == 1)
             break;
         s = v->s[3] + (((v->s[1] - v->s[3]) * (int32_t)(frac >> 1)) >> 15);
+#if FELUCCA_SAMPLER
+        s = smp_normalize(s, norm_q8);
+#endif
         if (sh) {
             v->s[7] -= v->s[7] >> sh;
             if (v->s[7] < 1 << 12) {                     /* (-72 dB: over) */

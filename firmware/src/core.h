@@ -7,6 +7,16 @@
  * Sections: sizes, parameters, voices and engines, tracks and the song, system. */
 #include <stdint.h>
 
+/* Hybrid: the FM-1 and browser entry points enable it; DSP tests opt in. */
+#ifndef FELUCCA_SAMPLER
+#define FELUCCA_SAMPLER 0
+#endif
+/* Hybrid keeps the project format and manual pattern launches, but drops Skiff's arranger. */
+#define FELUCCA_LEGACY_ARRANGER (!FELUCCA_SAMPLER)
+#if FELUCCA_SAMPLER
+static volatile uint8_t sample_modal;
+#endif
+
 /* ------------------------------------------------------------ sizes --- */
 #define NVOICE 16                /* voices per part ((2.5) 16: a chord's tails and the next chord, 8 before); the budget
                                   * shared by all parts: VOICES_1CORE, VOICES_2CORE */

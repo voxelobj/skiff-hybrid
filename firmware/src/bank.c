@@ -426,10 +426,10 @@ static uint32_t pool_find(const uint8_t *r)
 
 /* pattern id, read and checked, for track t: its steps, LEN DIV SWING GATE DIR (fitted to t's sound), its automation
  * and locks (t's places): 0 ok, 1 nothing there (or a record no firmware wrote) */
-static int pat_decode(const track_t *t, uint32_t id, step_t *st, int16_t *v, motion_store_t *ms)
+static int pat_decode_for(uint32_t tk, uint32_t eng, uint32_t id, step_t *st, int16_t *v, motion_store_t *ms)
 {
     uint8_t *r = bk_buf;
-    uint32_t tk = trk_index(t), i, out;
+    uint32_t i, out;
     bk_bufc = 0;
     if (pat_read(id, r))                           /* (a waiting copy first) */
         return 1;
@@ -439,7 +439,7 @@ static int pat_decode(const track_t *t, uint32_t id, step_t *st, int16_t *v, mot
             return 1;
     nudge_unpack(st, r + BK_NUDGE, NSTEP);
     for (i = 0; i < 5u; i++)
-        v[i] = (int16_t)param_fit(track_desc(t, BK_TIME[i]), (int32_t)r[2u + i] - 64);
+        v[i] = (int16_t)param_fit(param_desc_of(eng, BK_TIME[i]), (int32_t)r[2u + i] - 64);
     memset(ms, 0, sizeof *ms);
     ms->count = (uint8_t)(r[7] & 127u);
     ms->on = (uint8_t)(r[7] & 128u ? 1u << tk : 0u);
@@ -455,6 +455,10 @@ static int pat_decode(const track_t *t, uint32_t id, step_t *st, int16_t *v, mot
     if (out || !proj_motion_ids(ms, r[1]) || !motion_valid(ms))
         ms->count = 0;                             /* (motion no firmware wrote: the steps still load) */
     return 0;
+}
+static int pat_decode(const track_t *t, uint32_t id, step_t *st, int16_t *v, motion_store_t *ms)
+{
+    return pat_decode_for(trk_index(t), t->eng_req, id, st, v, ms);
 }
 
 /* ---- (phase 5) the lists (ui.c lists): a track plays the pattern of the entry it is on, and what it has is kept as
@@ -531,7 +535,7 @@ static uint32_t song_at(uint32_t *k, uint32_t *at)
  * (chain_cursor). Entry e chains into e + 1 */
 static int ent_link(uint32_t k, uint32_t e)
 {
-    return e + 1u < NENT && lists.ent[k][e][1] == REPS_CHAIN && ent_on(k, e) && ent_on(k, e + 1u);
+    return FELUCCA_LEGACY_ARRANGER && e + 1u < NENT && lists.ent[k][e][1] == REPS_CHAIN && ent_on(k, e) && ent_on(k, e + 1u);
 }
 /* .. the chain track k's entry e is in: its first and last (*b0, *b1: e when in none); 1: two parts or more */
 static int ent_block(uint32_t k, uint32_t e, uint32_t *b0, uint32_t *b1)
@@ -814,6 +818,87 @@ static void trk_name(uint32_t k, uint32_t id)
         lists.cur[k] = (uint8_t)e;
     }
 }
+#if FELUCCA_SAMPLER
+static uint32_t pool_refs(uint32_t id);
+/* Reuse orphaned records only when the pool is full. Keep both recovery copies of the last session usable. */
+static uint32_t hybrid_pool_alloc(void)
+{
+    uint32_t id = pool_alloc();
+    uint64_t protected = 0;
+    if (id != NPAT || transport_busy())
+        return id;
+#if FELUCCA_FLASH
+    for (uint32_t copy = 0; copy < 2u; copy++) {
+        st_hdr_t h;
+        if (st_head(OBJ_AUTOSAVE, copy, &h) || st_body(OBJ_AUTOSAVE, copy, &h))
+            continue;
+        const proj_fmt_t *f = proj_fmt_of(st_buf, h.len);
+        uint32_t offset, width;
+        if (f == &PROJ_SKF4) {
+            offset = PROJ_ENT4;
+            width = 4u;
+        } else if (f && st_buf[66] >= 8u && st_buf[66] <= P_COUNT) {
+            offset = 68u + f->nt * (st_buf[66] + 2u);
+            width = 2u;
+        } else {
+            continue;
+        }
+        for (uint32_t i = 0; i < f->nt * NENT; i++) {
+            uint32_t ref = st_buf[offset + width * i];
+            if (ref && ref <= NPAT)
+                protected |= UINT64_C(1) << (ref - 1u);
+        }
+    }
+#endif
+    for (uint32_t i = 0; i < undo_n; i++) {
+        uint32_t ref = undo_ring[(undo_top + UNDO_N - i) % UNDO_N].pid;
+        if (ref && ref <= NPAT)
+            protected |= UINT64_C(1) << (ref - 1u);
+    }
+    for (id = 0; id < NPAT; id++)
+        if (!((protected >> id) & 1u) && pend_at(id) == PEND_N && !pool_refs(id))
+            return id;
+    return NPAT;
+}
+#endif
+/* A bank owns its saved patterns. Give edits a new record before changing the live entry. */
+static uint32_t pattern_write_id(uint32_t id)
+{
+#if FELUCCA_SAMPLER
+    if (id == NPAT)
+        return hybrid_pool_alloc();
+    if (proj_slot_refs(id)) {
+        uint32_t copy = pool_find(bk_rec);
+        return copy != NPAT ? copy : hybrid_pool_alloc();
+    }
+#else
+    if (id == NPAT)
+        return pool_alloc();
+#endif
+    return id;
+}
+static void trk_bind_written(uint32_t k, uint32_t id)
+{
+    uint32_t e = lists.cur[k] % NENT;
+    uint32_t old = trk_pid[k];
+    if (trk_pid[k] && lists.ent[k][e][0] == trk_pid[k]) {
+        trk_pid[k] = (uint8_t)(id + 1u);
+        lists.ent[k][e][0] = trk_pid[k];
+    } else if (trk_pid[k] != id + 1u) {
+        trk_name(k, id);
+    }
+#if FELUCCA_SAMPLER
+    if (old != trk_pid[k]) {
+        for (uint32_t i = 0; i < undo_n; i++) {
+            undo_t *u = &undo_ring[(undo_top + UNDO_N - i) % UNDO_N];
+            if (u->trk == k + 1u && u->pid == old)
+                u->pid = trk_pid[k];
+        }
+    }
+#else
+    (void)old;
+#endif
+}
 /* track k kept: its pattern, changed since it came in (trk_sig), waits to be written (pat_keep_rec); steps on no
  * pattern yet become a new one, the first free id (trk_name). 0 kept (or unchanged, or nothing there), 1 not: PATTERNS
  * FULL (no id, no waiting slot) */
@@ -830,11 +915,10 @@ static int trk_keep(uint32_t k)
     h = proj_hash(bk_rec, BK_REC);
     if (trk_pid[k] && h == trk_sig[k])
         return 0;
-    id = trk_pid[k] ? trk_pid[k] - 1u : pool_alloc();
+    id = pattern_write_id(trk_pid[k] ? trk_pid[k] - 1u : NPAT);
     if (id == NPAT || pat_keep_now(id, bk_rec))
         return 1;
-    if (!trk_pid[k])
-        trk_name(k, id);
+    trk_bind_written(k, id);
     trk_sig[k] = h;
     return 0;
 }
@@ -1038,9 +1122,7 @@ static int bank_put(uint32_t k, uint32_t e, int erase)
     } else {
         if (trk_pid[k] && trk_pid[k] != id + 1u && trk_keep(k))
             return 4;                              /* (the pattern it is on kept first) */
-        if (id == PAT_NONE && (id = pool_alloc()) == NPAT)
-            return 4;
-        if (!trk_rec(k) || pat_keep_now(id, bk_rec))
+        if (!trk_rec(k) || (id = pattern_write_id(id == PAT_NONE ? NPAT : id)) == NPAT || pat_keep_now(id, bk_rec))
             return 4;
         lists.ent[k][e][0] = (uint8_t)(id + 1u);
         lists.cur[k] = (uint8_t)e;
@@ -1104,12 +1186,12 @@ static void bank_poll_trk(uint32_t k)
         return;
     if (!q->same && (trk_pid[k] || !q_empty(q)) &&     /* ((2.0.3, #71) the same pattern: nothing went out) */
         bk_pack_raw(bk_rec, k, q->step, q->time, &q->motion, (q->motion.on >> k) & 1u)) {
-        id = trk_pid[k] ? trk_pid[k] - 1u : pool_alloc();   /* (a new pattern went out: the first free id) */
+        id = trk_pid[k] ? trk_pid[k] - 1u : NPAT;
         if (trk_pid[k] && ((motion_lost >> k) & 1u))
             rec_motion_of(bk_rec, id);
         if (trk_pid[k] && proj_hash(bk_rec, BK_REC) == trk_sig[k])
             ;                                      /* (unchanged since it came in) */
-        else if (id == NPAT || (rc = pat_keep_now(id, bk_rec)) != 0) {
+        else if ((id = pattern_write_id(id)) == NPAT || (rc = pat_keep_now(id, bk_rec)) != 0) {
             if (rc && transport_busy()) {
                 if (q->done == 1u)
                     ui_way("PATTERNS FULL", "STOP TO SAVE");
@@ -1117,8 +1199,8 @@ static void bank_poll_trk(uint32_t k)
                 return;
             }
             ui_way("PATTERNS FULL", WAY_PATTERNS);   /* (no id for it; stopped, a flash error) */
-        } else if (!trk_pid[k])
-            trk_name(k, id);
+        } else
+            trk_bind_written(k, id);
     }
     q->done = 0;
     {   /* ((2.0, #44) a chain's own next from one of its parts: its passes go on (its first after its last: one more);
@@ -1171,6 +1253,10 @@ static int stage_entry(uint32_t k, uint32_t e, uint32_t m, uint32_t adv, uint32_
     track_t *t = &trk[k];
     launch_t *q = &launch_q[k];
     uint32_t id = ent_pat(k, e), full = 0, i, same;
+#if FELUCCA_SAMPLER
+    if (hy_song_running)                             /* the SONG transition owns these buffers */
+        return 1;
+#endif
     if (q->done || (!trk_pid[k] && !seq_is_empty(t) && pool_alloc() == NPAT))
         return 4;
     if ((adv == 2u || !bank_used(k, e)) && (adv || ent_rest(k, e))) {   /* ((2.0) adv 2: SONG ONCE's end, a rest on e
@@ -1385,6 +1471,8 @@ static void chain_top(void)
 {
     uint32_t k, e, b0, b1, u;
     const uint8_t *s;
+    if (!FELUCCA_LEGACY_ARRANGER)
+        return;
     for (k = 0; k < NTRK; k++) {
         if ((e = trk_ent(k)) >= NENT)
             continue;

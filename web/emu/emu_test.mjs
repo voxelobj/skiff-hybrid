@@ -5,7 +5,7 @@
 //   node web/emu/emu_test.mjs build/emu/felucca.wasm [NATIVE.f32]
 // Checks: it boots (splash, then HOME on the screen, the HOME LED; the power-on LED sweep under the splash, over by
 // 1 s), a held key sounds and lights its LED, PLAY
-// starts the sequencer (PLAY's green LED), a user preset saved from the panel (SAVE, OCT+, OCT+) reaches the flash,
+// starts the sequencer (PLAY's green LED), a user preset saved from the USER page reaches the flash,
 // and the flash sectors kept as the page keeps them bring it back in a fresh instance; the same gestures twice
 // give the same audio (deterministic), with NATIVE.f32 (web/emu/native_check.c) the native build's, bit for bit.
 // Then the cost: 1 s of a heavy song (FM6, PHYS, GRAIN chords, DRUM) against real time (BENCH_MAX, default 0.5:
@@ -45,6 +45,7 @@ async function device(saved) {
     }
   };
   d.tap = (b) => { ex.web_buttons(1 << b); d.render(60); ex.web_buttons(0); d.render(60); };
+  d.key = (k) => { ex.web_keys(1 << k); d.render(60); ex.web_keys(0); d.render(60); };
   d.turn = (role, n) => { for (let i = 0; i < Math.abs(n); i++) { ex.web_enc(role, Math.sign(n)); d.render(40); } };
   Object.defineProperty(d, "samples", { get: () => new Float32Array(d.kept) });
   d.screen = () => new Uint16Array(mem.buffer, ex.web_screen(), 240 * 240).slice();
@@ -71,6 +72,222 @@ const home = a.screen();
 check(`boots: the splash, then HOME (${colours(home)} colours), the HOME LED lit`,
       splash > 1 && colours(home) > 4 && (a.ex.web_lit_buttons() >> B.HOME & 1) === 1);
 check("silent at rest", a.peak === 0);
+{
+  const d = await device(null);
+  d.render(1000);
+  const enterAudio = () => {
+    d.ex.web_buttons(1 << B.HOME);
+    d.render(850);
+    d.ex.web_buttons(0);
+    d.render(100);
+  };
+  const openSampler = () => {
+    d.ex.web_buttons(1 << B.HOME);
+    d.render(300);
+    d.ex.web_buttons((1 << B.HOME) | (1 << B.OCTUP));
+    d.render(60);
+    d.ex.web_buttons(0);
+    d.render(60);
+  };
+  enterAudio();
+  d.turn(EN.ALGO, 2);                          // DISPLAY → CONTROL → AUDIO, USB AUDIO is the first row
+  d.turn(EN.K1, 2);                            // BOTH → EXT > FM1 → FM1 > EXT
+  const deferred = d.ex.web_test_usb_audio_mode() === 0;
+  d.tap(B.HOME);
+  const sendOnly = d.ex.web_test_usb_audio_mode() === 2;
+  const restored = await device(storeSectors(new Uint8Array(d.mem.buffer, d.ex.web_nor(), d.ex.web_nor_size())));
+  restored.render(1000);
+  d.turn(EN.ALGO, 4);                           // SAMPLE track
+  d.ex.web_input_on(1);
+  openSampler();
+  d.tap(B.REC);
+  const blocked = d.ex.web_record_state() === 1;
+  d.tap(B.HOME);
+  enterAudio();                               // AUDIO tab and row are still selected
+  d.turn(EN.K1, -1);
+  d.tap(B.HOME);
+  check("HOME > AUDIO selects USB direction, applies on exit and persists it",
+        deferred && sendOnly && restored.ex.web_test_usb_audio_mode() === 2 && d.ex.web_test_usb_audio_mode() === 1);
+  openSampler();
+  d.tap(B.REC);
+  new Int16Array(d.mem.buffer, d.ex.web_input_buf(), 256).fill(12000);
+  d.ex.web_input_feed(128);
+  check("the sampler records from EXT > FM1 and refuses recording in FM1 > EXT", blocked && d.ex.web_record_samples() > 0);
+
+  d.tap(B.HOME);
+  enterAudio();
+  d.turn(EN.PRESETS, 1);                        // USB AUDIO → SAMPLE IN
+  d.turn(EN.K1, 1);                             // EXT USB → USB MIC
+  d.tap(B.HOME);
+  openSampler();
+  d.tap(B.REC);
+  d.ex.web_input_feed(128);
+  const micUnavailable = d.ex.web_record_state() === 1 && d.ex.web_record_samples() === 0;
+  d.tap(B.HOME);
+  enterAudio();
+  d.turn(EN.K1, -1);                            // USB MIC → EXT USB
+  d.tap(B.HOME);
+  openSampler();
+  d.tap(B.REC);
+  d.ex.web_input_feed(128);
+  check("SAMPLE IN switches sources and restores the same external USB profile",
+        micUnavailable && d.ex.web_test_usb_audio_mode() === 1 && d.ex.web_record_samples() > 0);
+}
+{
+  const d = await device(null);
+  d.render(1000);
+  const title = () => {
+    const raw = new Uint8Array(d.mem.buffer, d.ex.web_test_page_title(), 24);
+    return new TextDecoder().decode(raw.subarray(0, raw.indexOf(0)));
+  };
+  const pages = (button, n) => Array.from({ length: n }, () => { d.tap(button); return title(); });
+  const save = pages(B.SAVE, 5);
+  check("SAVE opens BANKS and cycles past the original project pages", save.join(",") === "BANKS,PRESETS,USER,PROJECT,BANKS");
+  d.tap(B.HOME);
+  const seq = pages(B.SEQ, 6);
+  check("SEQ cycles NOTES, FEEL, PATTERN, AUTOMATION and the new SONG", seq.join(",") === "NOTES,FEEL,PATTERN,AUTOMATION,SONG,NOTES");
+
+  check("can save a project with the old format's song and chain fields", d.ex.web_test_legacy_arrangement() === 0);
+  const restored = await device(storeSectors(new Uint8Array(d.mem.buffer, d.ex.web_nor(), d.ex.web_nor_size())));
+  restored.render(1000);
+  check("loads the old project's stored arrangement data and active pattern", restored.ex.web_test_load_legacy_arrangement() === 1);
+  restored.tap(B.PLAY);
+  restored.render(2400);
+  check("old SONG ONCE and CHAIN cannot advance or stop normal PLAY",
+        restored.ex.web_playing() === 1 && restored.ex.web_test_active_entry() === 0);
+  d.tap(B.SEQ);
+  for (let k = 0; k < 3; k++) d.tap(B.SEQ);
+  d.key(6);                                  // no bank 4 has been saved
+  d.turn(EN.K1, 1);
+  d.tap(B.PLAY);
+  check("SONG with only empty slots keeps transport stopped", d.ex.web_playing() === 0);
+  const migrationSaved = d.ex.web_test_song_old_settings() === 0;
+  const migrated = await device(storeSectors(new Uint8Array(d.mem.buffer, d.ex.web_nor(), d.ex.web_nor_size())));
+  migrated.render(1000);
+  check("old queues migrate with the previous duration of each bank occurrence",
+        migrationSaved && migrated.ex.web_test_song_queue() === 0x1221 &&
+        [0, 1, 2, 3].map(migrated.ex.web_test_song_bars).join() === "1,8,8,1");
+}
+{
+  const d = await device(null);
+  const e = d.ex;
+  d.render(1000);
+  const clears = e.web_test_full_clears();
+  e.web_test_song_fixture(0);
+  d.tap(B.SAVE);
+  d.turn(EN.K3, -2);                         // bank 1: one bar
+  d.tap(B.OCTUP);
+  const firstSaved = e.web_test_song_bank() === 0;
+  const colourAt = (screen, x, y) => screen[y * 240 + x];
+  const bankCard = (screen, bank) => [64, 80, 103, 118].map((y) => colourAt(screen, 7 + 59 * bank, y));
+  const savedSelected = bankCard(d.screen(), 0);
+  e.web_test_song_fixture(1);
+  d.turn(EN.K1, 1);
+  const emptySelected = bankCard(d.screen(), 1);
+  const savedUnselected = bankCard(d.screen(), 0);
+  check("BANKS uses the same solid selection for saved and empty cards",
+        savedSelected.every((p, i) => p === savedSelected[0] && p === emptySelected[i] && p !== savedUnselected[i]));
+  d.tap(B.OCTUP);
+  const secondSaved = e.web_test_song_bank() === 1;
+  d.tap(B.OCTUP);                            // confirm a replacement is needed
+  d.tap(B.OCTDN);                            // cancel it
+  d.turn(EN.K1, -1);
+  d.tap(B.EDIT);
+  const firstRestored = e.web_test_song_bank() === 0 && e.web_test_song_fixture_matches(0) === 1;
+  d.turn(EN.K1, 1);
+  d.tap(B.EDIT);
+  check("BANKS saves and recalls two independent six-track patterns and mixes",
+        firstSaved && secondSaved && firstRestored && e.web_test_song_fixture_matches(1) === 1);
+
+  for (let k = 0; k < 5; k++) d.tap(B.SEQ);
+  for (const k of [0, 2, 2, 4, 0]) d.key(k);
+  const queueCell = (screen, pos) => [65, 76, 92, 98].map((y) => colourAt(screen, 6 + 29 * pos, y));
+  const blankCursor = queueCell(d.screen(), 5);
+  d.turn(EN.K2, -1);
+  const filledCursor = queueCell(d.screen(), 4);
+  const filledNormal = queueCell(d.screen(), 0);
+  check("SONG highlights the entire selected cell, including occupied positions",
+        filledCursor.every((p, i) => p === filledCursor[0] && p === blankCursor[i] && p !== filledNormal[i]));
+  d.turn(EN.K2, -2);
+  d.turn(EN.K3, -1);                         // set bank 2 to two bars from an occupied SONG cell
+  d.turn(EN.K2, 3);
+  d.turn(EN.SELECT, -2);
+  d.tap(B.EDIT);
+  check("SONG inserts repeated banks and removes the selected queue entry", e.web_test_song_queue() === 0x1221);
+  d.turn(EN.K2, -2);
+  d.turn(EN.K4, -1);
+  d.tap(B.OCTUP);
+  const movedRight = e.web_test_song_queue() === 0x1121;
+  d.tap(B.EDIT);
+  const deleted = e.web_test_song_queue() === 0x121;
+  d.turn(EN.K2, 1);
+  d.turn(EN.K4, 1);                           // append at the end, stay selected
+  d.turn(EN.K4, 2);                           // change bank 1 to bank 3
+  d.tap(B.OCTDN);
+  check("K2 selects, K4 changes and appends, OCT changes order, EDIT deletes",
+        movedRight && deleted && e.web_test_song_queue() === 0x1321);
+  d.key(2);                                  // insert a second bank 2 before empty bank 3
+  d.turn(EN.K2, -3);
+  d.key(6);                                  // prepend empty bank 4
+  check("queue retains empty bank positions for editing", e.web_test_song_queue() === 0x132214);
+  d.turn(EN.K2, 4);
+  d.turn(EN.K3, 1);                           // lengthen the last bank 1 only
+  check("BANKS edits and SONG redraws avoid blanking the screen", e.web_test_full_clears() === clears);
+  const lengths = () => [0, 1, 2, 3, 4, 5].map(e.web_test_song_bars).join();
+  check("K3 edits one occurrence; moving and replacing an entry keeps its length", lengths() === "4,1,2,4,1,2");
+  d.turn(EN.K1, 1);
+  d.peak = 0;
+  d.tap(B.PLAY);
+  const started = e.web_test_song_position() === 2 && e.web_test_song_fixture_matches(0) === 1 && d.peak > 0.002;
+  const until = (step) => { for (let i = 0; e.web_test_song_step() < step && i < 1600; i++) d.render(5); };
+  until(15);
+  const before = e.web_test_song_position() === 2;
+  until(16);
+  d.render(40);
+  const changed = e.web_test_song_position() === 3 && e.web_test_song_fixture_matches(1) === 1;
+  until(47);
+  const twoBars = e.web_test_song_position() === 3;
+  until(48);
+  d.render(40);
+  const repeated = e.web_test_song_position() === 4 && e.web_test_song_fixture_matches(1) === 1;
+  until(111);
+  const fourBars = e.web_test_song_position() === 4;
+  until(112);
+  d.render(40);
+  const skipped = e.web_test_song_position() === 6 && e.web_test_song_fixture_matches(0) === 1;
+  until(143);
+  const lastTwoBars = e.web_test_song_position() === 6;
+  until(144);
+  d.render(40);
+  check("SONG starts past empty banks, skips them mid-song, and loops on bar boundaries",
+        started && before && changed && twoBars && repeated && fourBars && skipped && lastTwoBars &&
+        e.web_test_song_position() === 2 && e.web_playing() === 1);
+  d.turn(EN.K1, -1);
+  until(162);
+  check("SONG OFF immediately stops bank changes while ordinary PLAY continues",
+        e.web_test_song_position() === 0 && e.web_playing() === 1 && e.web_test_song_fixture_matches(0) === 1);
+  d.tap(B.PLAY);
+  const sectors = storeSectors(new Uint8Array(d.mem.buffer, e.web_nor(), e.web_nor_size()));
+  const restored = await device(sectors);
+  restored.render(1000);
+  check("SONG order and individual lengths survive a reboot and the mode starts OFF",
+        restored.ex.web_test_song_queue() === 0x132214 && restored.ex.web_test_song_enabled() === 0 &&
+        [0, 1, 2, 3, 4, 5].map(restored.ex.web_test_song_bars).join() === lengths());
+  d.tap(B.SAVE);
+  d.turn(EN.K1, 2);
+  for (let revision = 0; revision < 13; revision++) {
+    e.web_test_song_revise(revision);
+    d.tap(B.OCTUP);
+    if (revision) d.tap(B.OCTUP);
+  }
+  d.turn(EN.K1, -3);
+  d.tap(B.EDIT);
+  const bank1Survives = e.web_test_song_fixture_matches(0) === 1;
+  d.turn(EN.K1, 3);
+  d.tap(B.EDIT);
+  check("repeated saves recycle unused patterns and retain the other banks",
+        bank1Survives && e.web_test_song_bank() === 3 && e.web_test_song_revision(12) === 1);
+}
 a.ex.web_keys(1 << 7);                                        // C4
 a.render(300);
 const keyLit = (a.ex.web_lit_keys() >> 7) & 1;
@@ -122,12 +339,12 @@ check("FX held: its button and the effects' keys breathe, (2.0) its black keys 1
 
 // ---- a user preset saved from the panel, kept across a fresh instance
 const w0 = a.ex.web_flash_writes_count();
-a.tap(B.SAVE);
+for (let k = 0; k < 3; k++) a.tap(B.SAVE);
 a.tap(B.OCTUP);
 a.tap(B.OCTUP);
 a.render(200);
 const saved = storeSectors(new Uint8Array(a.mem.buffer, a.ex.web_nor(), a.ex.web_nor_size()));
-check(`SAVE, OCT+, OCT+: user preset 1 written (${Object.keys(saved).length} sectors kept)`,
+check(`SAVE > USER: user preset 1 written (${Object.keys(saved).length} sectors kept)`,
       a.ex.web_test_user_preset(0) === 1 && a.ex.web_flash_writes_count() > w0 && Object.keys(saved).length > 0);
 const kept = JSON.parse(JSON.stringify(Object.fromEntries(     // as the page keeps them (base64 in localStorage)
   Object.entries(saved).map(([k, v]) => [k, Buffer.from(v).toString("base64")]))));
