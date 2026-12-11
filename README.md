@@ -1,9 +1,14 @@
 > **SKIFF Hybrid v2.7.2-hybrid.31** adds **USB MIC**, an experimental mode that records from a USB microphone directly into the M-VAVE FM-1 sampler.
 > It also adds USB audio recording from a computer or phone and SONG bank sequencing.
 >
+> **Install or update firmware at your own risk.** Back up your projects and samples before flashing.
+>
 > **SKIFF Hybrid v2.7.2-hybrid.31** добавляет **USB MIC** — экспериментальную запись с USB-микрофона напрямую в семплер M-VAVE FM-1.
 > Также доступны запись звука с ПК или телефона по USB и очередь банков SONG.
 >
+> **Установка и обновление прошивки выполняются на свой страх и риск.** Перед прошивкой сохраните резервную копию проектов и семплов.
+>
+> [Download firmware / Скачать прошивку](https://github.com/voxelobj/skiff-hybrid/releases/tag/v2.7.2-hybrid.31) ·
 > [Installation / Установка](https://voxelobj.github.io/skiff-hybrid/) · [Release notes / Изменения](RELEASE_NOTES.md) ·
 > [Emulator / Эмулятор](BROWSER.md) · [Hardware build / Сборка для FM-1](NATIVE.md)
 
@@ -15,7 +20,7 @@
 synths and drums, patterns and songs, live performance, and a screen that shows what every control does</p>
 
 <p align="center">
-  <a href="https://github.com/illuminus5/skiff/releases/latest"><img src="https://img.shields.io/github/v/release/illuminus5/skiff?label=release" alt="Latest release"></a>
+  <a href="https://github.com/voxelobj/skiff-hybrid/releases/latest"><img src="https://img.shields.io/github/v/release/voxelobj/skiff-hybrid?label=release" alt="Latest Hybrid release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue.svg" alt="License: GPL-3.0-only"></a>
   <img src="https://img.shields.io/badge/hardware-M--VAVE%20FM--1%20%7C%20SMK--37%20Pro-555" alt="Hardware: M-VAVE FM-1 | SMK-37 Pro">
 </p>

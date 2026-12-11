@@ -25,6 +25,9 @@
     header p { color: #c1c7ba; margin: 0; }
     header img { display: block; max-width: 100%; height: auto; margin-top: 1.25rem; border-radius: .4rem; }
     section { padding-top: 1.5rem; margin-top: 1.75rem; border-top: 1px solid #51594e; }
+    .downloads { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; margin: 1rem 0; }
+    .downloads a:first-child { padding: .45rem .8rem; border-radius: .4rem; background: #d9f67d; color: #171a18; font-weight: 650; text-decoration: none; }
+    .downloads a:first-child:focus-visible { outline-color: #d9f67d; }
     ol { padding-left: 1.5rem; }
     li + li { margin-top: .35rem; }
     pre { margin: 1rem 0; padding: .85rem; border-radius: .4rem; background: #242a24; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -45,16 +48,19 @@
 
     <section id="en" aria-labelledby="en-title">
       <h2 id="en-title">Install on an FM-1</h2>
-      <p><strong>USB MIC</strong> is a new experimental mode for recording into the FM-1 sampler from a USB microphone or a wireless microphone's USB receiver through a powered hub.</p>
-      <p>This build is for testing on the M-VAVE FM-1. The firmware and update loader use test USB identifiers <a href="https://pid.codes/1209/0001/">1209:0001</a> and <a href="https://pid.codes/1209/0002/">1209:0002</a>. Replace them before publishing the firmware binary.</p>
       <p><strong>Flash or update firmware at your own risk.</strong></p>
+      <p class="downloads">
+        <a href="https://github.com/voxelobj/skiff-hybrid/releases/download/v2.7.2-hybrid.31/skiff-hybrid-2.7.2-hybrid.31.zip">Download ZIP with installer</a>
+        <a href="https://github.com/voxelobj/skiff-hybrid/releases/download/v2.7.2-hybrid.31/skiff-hybrid-2.7.2-hybrid.31.fwsc">Download .fwsc separately</a>
+      </p>
       <ol>
         <li>Back up your projects and samples. If your FM-1 already runs Skiff, use Skiff Editor.</li>
-        <li>Download the source and follow the FM-1 build instructions to produce <code>felucca.fwsc</code>.</li>
-        <li>Connect the FM-1 with a USB data cable. Run these commands from the project folder in PowerShell with 64-bit Python 3.12. Keep USB connected until the FM-1 restarts.</li>
+        <li>Extract the ZIP. It contains the ready-to-flash firmware and the Python installer.</li>
+        <li>Connect the FM-1 with a USB data cable. Open PowerShell in the extracted folder with 64-bit Python 3.12 installed, then run the commands below. Keep USB connected until the FM-1 restarts.</li>
       </ol>
       <pre><code>py -3.12 -m pip install mido python-rtmidi
-py -3.12 tools/fm1_install.py build/native-hybrid31/felucca.fwsc</code></pre>
+py -3.12 fm1_install.py skiff-hybrid-2.7.2-hybrid.31.fwsc</code></pre>
+      <p>The firmware and update loader use <a href="https://pid.codes/1209/0001/">1209:0001</a> and <a href="https://pid.codes/1209/0002/">1209:0002</a>, USB identifiers reserved for private testing. <strong>USB MIC</strong> is experimental and still needs testing with a physical microphone and powered hub.</p>
       <h3>Try it in a browser</h3>
       <p>Follow the emulator build instructions, then run <code>start-browser.cmd</code> on Windows. The emulator runs without hardware.</p>
       <p class="links">
@@ -67,16 +73,19 @@ py -3.12 tools/fm1_install.py build/native-hybrid31/felucca.fwsc</code></pre>
 
     <section id="ru" lang="ru" aria-labelledby="ru-title">
       <h2 id="ru-title">Установка на FM-1</h2>
-      <p><strong>USB MIC</strong> — новый экспериментальный режим записи в семплер FM-1 с USB-микрофона или USB-приёмника радиомикрофона через хаб с внешним питанием.</p>
-      <p>Это сборка для испытаний на M-VAVE FM-1. Сейчас прошивка и загрузчик используют тестовые USB-идентификаторы <a href="https://pid.codes/1209/0001/">1209:0001</a> и <a href="https://pid.codes/1209/0002/">1209:0002</a>. Перед публикацией готовой прошивки их нужно заменить.</p>
       <p><strong>Установка и обновление прошивки выполняются на свой страх и риск.</strong></p>
+      <p class="downloads">
+        <a href="https://github.com/voxelobj/skiff-hybrid/releases/download/v2.7.2-hybrid.31/skiff-hybrid-2.7.2-hybrid.31.zip">Скачать ZIP с установщиком</a>
+        <a href="https://github.com/voxelobj/skiff-hybrid/releases/download/v2.7.2-hybrid.31/skiff-hybrid-2.7.2-hybrid.31.fwsc">Скачать отдельно .fwsc</a>
+      </p>
       <ol>
         <li>Сохрани резервную копию проектов и семплов. Если на устройстве уже стоит Skiff, это можно сделать в Skiff Editor.</li>
-        <li>Скачай исходники и собери <code>felucca.fwsc</code> по инструкции для FM-1.</li>
-        <li>Подключи FM-1 кабелем USB с передачей данных. Запусти команды из папки проекта в PowerShell с Python 3.12 x64. Оставь USB подключённым до перезапуска FM-1.</li>
+        <li>Распакуй ZIP. Внутри готовая прошивка и установщик на Python.</li>
+        <li>Подключи FM-1 кабелем USB с передачей данных. Установи Python 3.12 x64, открой PowerShell в распакованной папке и выполни команды ниже. Оставь USB подключённым до перезапуска FM-1.</li>
       </ol>
       <pre><code>py -3.12 -m pip install mido python-rtmidi
-py -3.12 tools/fm1_install.py build/native-hybrid31/felucca.fwsc</code></pre>
+py -3.12 fm1_install.py skiff-hybrid-2.7.2-hybrid.31.fwsc</code></pre>
+      <p>Прошивка и загрузчик используют USB-идентификаторы <a href="https://pid.codes/1209/0001/">1209:0001</a> и <a href="https://pid.codes/1209/0002/">1209:0002</a>, зарезервированные для локальных испытаний. Режим <strong>USB MIC</strong> экспериментальный и ещё требует проверки с реальным микрофоном и хабом с внешним питанием.</p>
       <h3>Попробовать в браузере</h3>
       <p>Собери эмулятор по инструкции и запусти <code>start-browser.cmd</code> в Windows. Устройство для этого не требуется.</p>
       <p class="links">

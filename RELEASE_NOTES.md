@@ -2,7 +2,7 @@
 
 ## English
 
-Experimental build for the M-VAVE FM-1, based on Skiff v2.7.2 (`392c1df`).
+Firmware release for the M-VAVE FM-1, based on Skiff v2.7.2 (`392c1df`).
 
 - **USB MIC and USB audio routing.** The FM-1 can act as a USB host and record straight into the sampler from a compatible UAC1 microphone or a wireless microphone’s USB receiver through a powered USB hub. Select **AUDIO → SAMPLE IN → USB MIC** to use this experimental input. With **EXT USB** selected, you can take audio in from a computer or phone, send the FM-1’s main mix out for recording, or enable both directions. The **USB AUDIO** menu also lets you turn USB audio off.
 - **New SONG mode.** The previous arranger has been replaced by a bank queue. Save up to four snapshots of all six tracks and arrange them in a sequence of up to 16 entries. Set each entry to 1, 2, 4 or 8 bars. Banks switch on the bar boundary.
@@ -17,11 +17,13 @@ USB recording from a computer and phone was tested on a physical FM-1 in an earl
 
 **Flash or update firmware at your own risk.** Back up your projects and samples before proceeding.
 
-[Installation page](docs/index.html) · [FM-1 build and controls](NATIVE.md) · [Emulator](BROWSER.md)
+The release ZIP includes the ready-to-flash `.fwsc`, the Python installer, checksums and licenses. The `.fwsc` is also available as a separate download.
+
+[Downloads](https://github.com/voxelobj/skiff-hybrid/releases/tag/v2.7.2-hybrid.31) · [Installation](https://voxelobj.github.io/skiff-hybrid/) · [FM-1 build and controls](NATIVE.md) · [Emulator](BROWSER.md)
 
 ## Русский
 
-Экспериментальная сборка для M-VAVE FM-1 на основе Skiff v2.7.2 (`392c1df`).
+Релиз прошивки для M-VAVE FM-1 на основе Skiff v2.7.2 (`392c1df`).
 
 - **USB MIC и маршрутизация USB-аудио.** FM-1 работает как USB-хост и может записывать прямо в семплер с совместимого USB-микрофона UAC1 или USB-приёмника радиомикрофона через хаб с внешним питанием. Этот экспериментальный вход включается в **AUDIO → SAMPLE IN → USB MIC**. В режиме **EXT USB** можно принимать звук с компьютера или телефона, отправлять мастер-микс FM-1 на запись или включить оба направления. В меню **USB AUDIO** можно также отключить USB-аудио.
 - **Новый режим SONG.** Старый аранжировщик заменён очередью банков. Можно сохранить до четырёх снимков всех шести дорожек и собрать из них аранжировку длиной до 16 позиций. Для каждой позиции задаётся длительность 1, 2, 4 или 8 тактов. Банки переключаются на границе такта.
@@ -36,4 +38,6 @@ USB recording from a computer and phone was tested on a physical FM-1 in an earl
 
 **Установка и обновление прошивки выполняются на ваш страх и риск.** Перед прошивкой сохраните резервную копию проектов и семплов.
 
-[Страница установки](docs/index.html) · [Сборка и управление FM-1](NATIVE.md) · [Эмулятор](BROWSER.md)
+В ZIP входят готовая прошивка `.fwsc`, установщик на Python, контрольные суммы и лицензии. Файл `.fwsc` также доступен отдельно.
+
+[Скачать](https://github.com/voxelobj/skiff-hybrid/releases/tag/v2.7.2-hybrid.31) · [Установка](https://voxelobj.github.io/skiff-hybrid/) · [Сборка и управление FM-1](NATIVE.md) · [Эмулятор](BROWSER.md)
